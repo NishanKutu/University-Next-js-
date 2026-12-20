@@ -10,11 +10,11 @@ export async function getSiteSettings(req, res, next) {
       settings = await SiteSettings.create({
         key: "global",
         navigationLinks: [
-          { label: "Home", href: "/" },
-          { label: "Courses", href: "/courses" },
-          { label: "Events", href: "/events" },
-          { label: "Scholarships", href: "/scholarships" },
+          { label: "Overview", href: "/" },
+          { label: "Scholarships", href: "/scholarship-programs" },
+          { label: "Events & News", href: "/events" },
           { label: "Contact", href: "/contact" },
+          { label: "Courses", href: "/courses" },
         ],
       });
     }

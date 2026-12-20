@@ -14,6 +14,7 @@ router.route("/").get(protectAdmin, listInquiries).post(createInquiry);
 router
   .route("/:id")
   .patch(protectAdmin, updateInquiryStatus)
+  .put(protectAdmin, updateInquiryStatus)
   .delete(protectAdmin, deleteInquiry);
 
 export default router;

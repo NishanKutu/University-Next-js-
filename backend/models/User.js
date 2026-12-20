@@ -1,30 +1,68 @@
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 
+export function normalizePortalRole(role) {
+  const raw = String(role || "")
+    .trim()
+    .toLowerCase();
+  if (raw === "faculty" || raw === "teacher" || raw === "staff") {
+    return "faculty";
+  }
+  if (raw === "student") {
+    return "student";
+  }
+  return "admin";
+}
+
 const userSchema = new mongoose.Schema(
   {
     name: {
       type: String,
-      required: true,
+      required: [true, "Name is required"],
       trim: true,
     },
     email: {
       type: String,
-      required: true,
+      required: [true, "Email is required"],
       unique: true,
       lowercase: true,
       trim: true,
     },
     password: {
       type: String,
-      required: true,
+      required: [true, "Password is required"],
       minlength: 6,
       select: false,
     },
     role: {
       type: String,
-      enum: ["Super Admin", "Admissions Editor", "Content Manager"],
-      default: "Content Manager",
+      enum: ["Super Admin", "admin", "faculty", "student"],
+      default: "admin",
+    },
+    department: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    programme: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    semester: {
+      type: String,
+      trim: true,
+      default: "Semester 1",
+    },
+    subRole: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    registrationCode: {
+      type: String,
+      trim: true,
+      default: "",
     },
     active: {
       type: Boolean,
@@ -49,5 +87,4 @@ userSchema.methods.matchPassword = async function (enteredPassword) {
 };
 
 const User = mongoose.models.User || mongoose.model("User", userSchema);
-
 export default User;

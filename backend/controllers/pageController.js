@@ -40,6 +40,53 @@ export async function getAllPages(req, res, next) {
   }
 }
 
+// GET /api/pages/seo/sitemap -> Dynamic SEO indexable routes & dynamic item slugs
+export async function getSeoSitemapFeed(req, res, next) {
+  try {
+    const pages = await PageContent.find({}).select("slug seo data updatedAt");
+
+    const routeMap = {
+      home: "/",
+      courses: "/courses",
+      scholarships: "/scholarship-programs",
+      events: "/events",
+      contact: "/contact",
+    };
+
+    const entries = [];
+
+    for (const page of pages) {
+      if (page.seo?.noIndex) continue;
+      const publicPath = routeMap[page.slug] || `/${page.slug}`;
+      entries.push({
+        path: publicPath,
+        lastModified: page.updatedAt,
+        priority: page.slug === "home" ? 1.0 : 0.8,
+      });
+
+      if (page.slug === "events" && Array.isArray(page.data?.items)) {
+        for (const item of page.data.items) {
+          if (item?.enabled === false) continue;
+          const rawSlug = String(item?.slug || "").trim();
+          if (!rawSlug) continue;
+          const eventPath = rawSlug.startsWith("/")
+            ? rawSlug
+            : `/events/${rawSlug}`;
+          entries.push({
+            path: eventPath,
+            lastModified: page.updatedAt,
+            priority: 0.7,
+          });
+        }
+      }
+    }
+
+    res.json({ success: true, data: entries });
+  } catch (error) {
+    next(error);
+  }
+}
+
 // GET /api/pages/:slug -> Returns stored page data & per-page SEO metadata
 export async function getPageBySlug(req, res, next) {
   try {
@@ -79,7 +126,6 @@ export async function upsertPageBySlug(req, res, next) {
 
     const body = req.body && typeof req.body === "object" ? req.body : {};
 
-    // Supports raw body ({ hero, ... }), wrapped ({ data: { ... } }), or ({ data, seo })
     const payload =
       body.data &&
       typeof body.data === "object" &&
