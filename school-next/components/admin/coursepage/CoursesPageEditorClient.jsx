@@ -6,6 +6,12 @@ import { Button } from "@/components/ui/button";
 import AdminRepeaterList from "@/components/admin/AdminRepeaterList";
 import { defaultCoursesPageData } from "@/lib/coursesFallbackData";
 import {
+  parseDurationYears,
+  normalizeCurriculumByYear,
+  normalizeModuleItem,
+  getTermTotalCredits,
+} from "@/lib/courseDuration";
+import {
   Save,
   RotateCcw,
   ArrowUpRight,
@@ -44,6 +50,15 @@ function moveArrayItem(arr, fromIdx, toIdx) {
   const [moved] = next.splice(fromIdx, 1);
   next.splice(toIdx, 0, moved);
   return next;
+}
+
+function slugify(value = "") {
+  return String(value)
+    .toLowerCase()
+    .trim()
+    .replace(/&/g, "and")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }
 
 function StringListEditor({
@@ -104,16 +119,131 @@ function StringListEditor({
   );
 }
 
+function ModuleListEditor({
+  title,
+  addLabel,
+  placeholder,
+  items = [],
+  onChange,
+}) {
+  const totalCredits = getTermTotalCredits(items);
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-border/70 bg-card/60 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h5 className="text-xs font-bold tracking-wider text-amber-500 uppercase">
+            {title} ({items.length})
+          </h5>
+          {totalCredits > 0 && (
+            <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-600 dark:text-sky-400">
+              {totalCredits} Cr Total
+            </span>
+          )}
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => onChange([...items, { title: "", credits: "" }])}
+          className="h-7 rounded-full border-amber-500/40 px-3 text-[11px] hover:bg-amber-500/10"
+        >
+          <Plus className="mr-1 h-3 w-3 text-amber-500" />
+          <span>{addLabel}</span>
+        </Button>
+      </div>
+
+      {items.length === 0 ? (
+        <p className="text-xs text-muted-foreground">No subjects added yet.</p>
+      ) : (
+        <div className="space-y-2">
+          {items.map((rawMod, idx) => {
+            const mod = normalizeModuleItem(rawMod);
+
+            const updateMod = (patch) => {
+              const nextItem = { ...mod, ...patch };
+              onChange(items.map((item, i) => (i === idx ? nextItem : item)));
+            };
+
+            return (
+              <div key={idx} className="flex items-center gap-2">
+                <input
+                  className={`${inputCls} flex-1`}
+                  placeholder={placeholder}
+                  value={mod.title}
+                  onChange={(e) => updateMod({ title: e.target.value })}
+                />
+
+                <div className="relative w-20 shrink-0">
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    className={`${inputCls} pr-7 text-center`}
+                    placeholder="Cr"
+                    aria-label="Subject credits"
+                    value={mod.credits}
+                    onChange={(e) => updateMod({ credits: e.target.value })}
+                  />
+                  <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
+                    Cr
+                  </span>
+                </div>
+
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  onClick={() => onChange(items.filter((_, i) => i !== idx))}
+                  className="h-9 w-9 shrink-0 text-destructive hover:bg-destructive/10"
+                  aria-label="Remove subject"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const TABS = [
-  { id: "courses", label: "1. Programmes & Curriculum" },
+  { id: "courses", label: "1. Departments, Programmes & Curriculum" },
   { id: "hero", label: "2. Courses Hero" },
   { id: "sections", label: "3. Catalog & Comparator Headers" },
   { id: "seo", label: "4. Page SEO" },
 ];
 
 export default function CoursesPageEditorClient({ initialData = {} }) {
-  const buildMergedState = React.useCallback(
-    (raw = {}) => ({
+  const buildMergedState = React.useCallback((raw = {}) => {
+    const rawList = Array.isArray(raw.courses)
+      ? raw.courses
+      : defaultCoursesPageData.courses;
+
+    const normalizedCourses = rawList.map((c) => {
+      const dept = String(c.department || c.school || "").trim();
+      const years = parseDurationYears(c);
+      const perYear = Math.max(1, Math.min(6, Number(c.termsPerYear) || 2));
+      const termLabel = String(c.termLabel || "Semester").trim() || "Semester";
+      const totalTerms = years * perYear;
+
+      return {
+        ...c,
+        department: dept,
+        school: dept,
+        durationYears: years,
+        termsPerYear: perYear,
+        termLabel,
+        duration:
+          c.duration ||
+          `${years} ${years === 1 ? "Year" : "Years"} (${totalTerms} ${termLabel}${totalTerms === 1 ? "" : "s"})`,
+        semesters: normalizeCurriculumByYear(c, years, perYear, termLabel),
+      };
+    });
+
+    return {
       hero: {
         ...defaultCoursesPageData.hero,
         ...(raw.hero || {}),
@@ -129,9 +259,7 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
         ...defaultCoursesPageData.comparator,
         ...(raw.comparator || {}),
       },
-      courses: Array.isArray(raw.courses)
-        ? raw.courses
-        : defaultCoursesPageData.courses,
+      courses: normalizedCourses,
       seo: {
         metaTitle:
           raw.seo?.metaTitle ||
@@ -140,9 +268,8 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
           raw.seo?.metaDescription ||
           "Explore accredited Undergraduate and Postgraduate programmes, year-by-year curriculum modules, and side-by-side degree comparisons.",
       },
-    }),
-    [],
-  );
+    };
+  }, []);
 
   const [formData, setFormData] = React.useState(() =>
     buildMergedState(initialData),
@@ -150,6 +277,7 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
   const [activeTab, setActiveTab] = React.useState("courses");
   const [saving, setSaving] = React.useState(false);
   const [saveBanner, setSaveBanner] = React.useState("");
+  const [manualSlugs, setManualSlugs] = React.useState({});
 
   const updateCourse = (idx, patch) => {
     setFormData((prev) => ({
@@ -164,7 +292,8 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
     try {
       const token =
         typeof window !== "undefined"
-          ? window.localStorage.getItem("institutional_admin_token")
+          ? window.localStorage.getItem("institutional_token") ||
+            window.localStorage.getItem("institutional_admin_token")
           : null;
 
       const res = await fetch(`${API_BASE_URL}/pages/courses`, {
@@ -176,7 +305,9 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
         body: JSON.stringify(formData),
       });
       if (!res.ok) throw new Error("API offline");
-      setSaveBanner("Courses & curriculum changes published to MongoDB.");
+      setSaveBanner(
+        "Departments, programmes & completion years published to MongoDB.",
+      );
     } catch {
       if (typeof window !== "undefined") {
         window.localStorage.setItem(
@@ -193,6 +324,7 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
 
   const handleReset = () => {
     setFormData(buildMergedState({}));
+    setManualSlugs({});
     setSaveBanner("Reset to default institutional courses & curriculum.");
     setTimeout(() => setSaveBanner(""), 3500);
   };
@@ -204,14 +336,16 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
         <div>
           <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 px-3 py-0.5 text-[11px] font-bold tracking-widest text-amber-600 uppercase dark:text-amber-400">
             <BookOpen className="h-3 w-3" />
-            <span>Route: /courses</span>
+            <span>Route: /courses & Portal Sync</span>
           </div>
           <h1 className="text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
-            Courses & Curriculum Editor
+            Departments, Programmes & Curriculum Editor
           </h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            Manage degree programmes, year-by-year curriculum modules, entry
-            requirements, and comparator headers.
+            Define Departments (e.g. Engineering, IT, Management), Programmes,
+            completion duration in years, term system (Semester, Trimester,
+            Quarter, Yearly), and per-term subjects with individual credit
+            scores. Changes sync live to Signup and Student Portals.
           </p>
         </div>
 
@@ -285,11 +419,14 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
       <div className="rounded-3xl border border-border/80 bg-card/90 p-5 shadow-xs sm:p-7">
         {activeTab === "courses" && (
           <AdminRepeaterList
-            title="Academic Degree Programmes"
-            subtitle="Distinct School names automatically create filter tabs in the public catalog. Clicking 'Curriculum' on any card opens its year-by-year modules."
-            addLabel="Add Degree Programme"
+            title="Academic Programmes & Departments"
+            subtitle="Each distinct Department name appears in /signup and public catalog tabs. Completion Years & Terms Per Year dynamically build Semesters, Trimesters, or Quarters."
+            addLabel="Add Programme"
             items={formData.courses}
-            onAdd={() =>
+            onAdd={() => {
+              const defaultYears = 4;
+              const defaultPerYear = 2;
+              const defaultLabel = "Semester";
               setFormData((prev) => ({
                 ...prev,
                 courses: [
@@ -298,41 +435,66 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
                     id: `course-${Date.now()}`,
                     enabled: true,
                     featured: false,
-                    code: "BSC-NEW",
-                    slug: "new-degree-programme",
-                    school: "School of Computing",
+                    code: "BE-COMP",
+                    slug: "",
+                    department: "Engineering",
+                    school: "Engineering",
                     level: "Undergraduate",
-                    title: "BSc (Hons) New Degree Programme",
-                    awardingBody: "Partner University Dual Award",
-                    duration: "3 Years Full-Time",
-                    credits: "360 Credits",
+                    title:
+                      "Bachelor of Engineering (BE) in Computer Engineering",
+                    awardingBody: "Affiliated University",
+                    durationYears: defaultYears,
+                    termsPerYear: defaultPerYear,
+                    termLabel: defaultLabel,
+                    duration: `${defaultYears} Years (${defaultYears * defaultPerYear} ${defaultLabel}s)`,
+                    credits: "480 Credits",
                     mode: "On-Campus",
-                    intake: "September / January",
+                    intake: "September / March",
                     applyLink: "/contact",
                     summary:
-                      "Describe the academic vision, practical labs, and graduate outcomes of this degree.",
+                      "Describe the academic vision, practical labs, and graduate outcomes of this programme.",
                     highlights: [
                       "Industry-aligned curriculum with live capstone projects",
                       "Dedicated laboratory and cloud infrastructure access",
                     ],
-                    semesters: [
-                      {
-                        year: "Year 1 • Core Foundations",
-                        modules: [
-                          "Foundations of Computing & Systems",
-                          "Programming & Problem Solving",
-                        ],
-                      },
-                    ],
+                    semesters: normalizeCurriculumByYear(
+                      [
+                        {
+                          year: "Year 1 • Core Foundations",
+                          terms: [
+                            {
+                              semester: "Semester 1",
+                              modules: [
+                                {
+                                  title: "Engineering Mathematics & Physics",
+                                  credits: "15",
+                                },
+                                {
+                                  title: "Programming & Problem Solving",
+                                  credits: "15",
+                                },
+                              ],
+                            },
+                            {
+                              semester: "Semester 2",
+                              modules: [],
+                            },
+                          ],
+                        },
+                      ],
+                      defaultYears,
+                      defaultPerYear,
+                      defaultLabel,
+                    ),
                     entryRequirements: [
                       "Grade 12 / A-Levels or equivalent with minimum GPA 2.6",
-                      "English proficiency or internal placement assessment",
+                      "Entrance assessment and academic interview",
                     ],
-                    careers: ["Software Engineer", "Systems Analyst"],
+                    careers: ["Software Engineer", "Systems Architect"],
                   },
                 ],
-              }))
-            }
+              }));
+            }}
             onRemove={(idx) =>
               setFormData((prev) => ({
                 ...prev,
@@ -346,17 +508,37 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
               }))
             }
             getItemTitle={(c, idx) =>
-              `#${idx + 1} • ${c.title || "Untitled Degree"} ${c.enabled === false ? "(Hidden)" : ""}`
+              `#${idx + 1} • ${c.title || "Untitled Programme"} ${c.enabled === false ? "(Hidden)" : ""}`
             }
-            getItemSubtitle={(c) =>
-              [c.code, c.school, c.level, c.duration]
+            getItemSubtitle={(c) => {
+              const yrs = parseDurationYears(c);
+              const perYr = Math.max(
+                1,
+                Math.min(6, Number(c.termsPerYear) || 2),
+              );
+              const lbl =
+                String(c.termLabel || "Semester").trim() || "Semester";
+              const total = yrs * perYr;
+              return [
+                c.code,
+                c.department || c.school,
+                `${yrs} ${yrs === 1 ? "Year" : "Years"} (${total} ${lbl}${total === 1 ? "" : "s"})`,
+              ]
                 .filter(Boolean)
-                .join(" • ")
-            }
+                .join(" • ");
+            }}
             renderBody={(course, idx) => {
               const semesters = Array.isArray(course.semesters)
                 ? course.semesters
                 : [];
+              const deptValue = course.department || course.school || "";
+              const yearsValue = parseDurationYears(course);
+              const termsPerYearValue = Math.max(
+                1,
+                Math.min(6, Number(course.termsPerYear) || 2),
+              );
+              const termLabelValue =
+                String(course.termLabel || "Semester").trim() || "Semester";
 
               return (
                 <div className="space-y-6">
@@ -375,7 +557,9 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
                       ) : (
                         <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />
                       )}
-                      <span>Published on /courses & Comparator</span>
+                      <span>
+                        Published on /courses, Signup & Student Portal
+                      </span>
                     </label>
 
                     <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-foreground">
@@ -394,13 +578,28 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
 
                   <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="sm:col-span-2">
-                      <Field label="Degree Title">
+                      <Field label="Programme / Degree Title *">
                         <input
                           className={inputCls}
+                          placeholder="e.g. Bachelor of Engineering (BE) in Computer Engineering"
                           value={course.title || ""}
-                          onChange={(e) =>
-                            updateCourse(idx, { title: e.target.value })
-                          }
+                          onChange={(e) => {
+                            const nextTitle = e.target.value;
+                            const courseKey = course.id || idx;
+                            const shouldAutoSlug =
+                              !manualSlugs[courseKey] &&
+                              (!course.slug ||
+                                course.slug === slugify(course.title) ||
+                                course.slug ===
+                                  "bachelor-of-computer-engineering");
+
+                            updateCourse(idx, {
+                              title: nextTitle,
+                              ...(shouldAutoSlug
+                                ? { slug: slugify(nextTitle) }
+                                : {}),
+                            });
+                          }}
                         />
                       </Field>
                     </div>
@@ -408,7 +607,7 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
                     <Field label="Programme Code">
                       <input
                         className={inputCls}
-                        placeholder="e.g. BSC-CS"
+                        placeholder="e.g. BE-COMP"
                         value={course.code || ""}
                         onChange={(e) =>
                           updateCourse(idx, { code: e.target.value })
@@ -426,17 +625,116 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
                       >
                         <option value="Undergraduate">Undergraduate</option>
                         <option value="Postgraduate">Postgraduate</option>
-                        <option value="Foundation / +2">Foundation / +2</option>
+                        <option value="Diploma / Foundation">
+                          Diploma / Foundation
+                        </option>
                       </select>
                     </Field>
 
-                    <Field label="Academic School (Creates Filter Tab)">
+                    <Field label="Department (e.g. Engineering, IT, Management) *">
                       <input
                         className={inputCls}
-                        placeholder="e.g. School of Computing"
-                        value={course.school || ""}
+                        placeholder="e.g. Engineering"
+                        value={deptValue}
                         onChange={(e) =>
-                          updateCourse(idx, { school: e.target.value })
+                          updateCourse(idx, {
+                            department: e.target.value,
+                            school: e.target.value,
+                          })
+                        }
+                      />
+                    </Field>
+
+                    <Field label="Completion Duration (Years) *">
+                      <select
+                        className={inputCls}
+                        value={yearsValue}
+                        onChange={(e) => {
+                          const yrs = Number(e.target.value) || 4;
+                          const total = yrs * termsPerYearValue;
+                          updateCourse(idx, {
+                            durationYears: yrs,
+                            duration: `${yrs} ${yrs === 1 ? "Year" : "Years"} (${total} ${termLabelValue}${total === 1 ? "" : "s"})`,
+                            semesters: normalizeCurriculumByYear(
+                              course.semesters,
+                              yrs,
+                              termsPerYearValue,
+                              termLabelValue,
+                            ),
+                          });
+                        }}
+                      >
+                        {[1, 2, 3, 4, 5, 6].map((yr) => (
+                          <option key={yr} value={yr}>
+                            {yr} {yr === 1 ? "Year" : "Years"} (
+                            {yr * termsPerYearValue} {termLabelValue}
+                            {yr * termsPerYearValue === 1 ? "" : "s"})
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+
+                    <Field label="Term System (e.g. Semester / Trimester)">
+                      <select
+                        className={inputCls}
+                        value={termLabelValue}
+                        onChange={(e) => {
+                          const nextLabel = e.target.value;
+                          const suggestedPerYear =
+                            nextLabel === "Trimester"
+                              ? 3
+                              : nextLabel === "Quarter"
+                                ? 4
+                                : nextLabel === "Yearly"
+                                  ? 1
+                                  : 2;
+                          const total = yearsValue * suggestedPerYear;
+                          updateCourse(idx, {
+                            termLabel: nextLabel,
+                            termsPerYear: suggestedPerYear,
+                            duration: `${yearsValue} ${yearsValue === 1 ? "Year" : "Years"} (${total} ${nextLabel}${total === 1 ? "" : "s"})`,
+                          });
+                        }}
+                      >
+                        <option value="Semester">
+                          Semester (default 2/yr)
+                        </option>
+                        <option value="Trimester">
+                          Trimester (default 3/yr)
+                        </option>
+                        <option value="Quarter">Quarter (default 4/yr)</option>
+                        <option value="Yearly">Yearly (1/yr)</option>
+                      </select>
+                    </Field>
+
+                    <Field label="Terms Per Year (Admin Control)">
+                      <input
+                        type="number"
+                        min={1}
+                        max={6}
+                        className={inputCls}
+                        value={termsPerYearValue}
+                        onChange={(e) => {
+                          const perYr = Math.max(
+                            1,
+                            Math.min(6, Number(e.target.value) || 2),
+                          );
+                          const total = yearsValue * perYr;
+                          updateCourse(idx, {
+                            termsPerYear: perYr,
+                            duration: `${yearsValue} ${yearsValue === 1 ? "Year" : "Years"} (${total} ${termLabelValue}${total === 1 ? "" : "s"})`,
+                          });
+                        }}
+                      />
+                    </Field>
+
+                    <Field label="Duration Display Label">
+                      <input
+                        className={inputCls}
+                        placeholder="e.g. 4 Years (8 Semesters)"
+                        value={course.duration || ""}
+                        onChange={(e) =>
+                          updateCourse(idx, { duration: e.target.value })
                         }
                       />
                     </Field>
@@ -447,17 +745,6 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
                         value={course.awardingBody || ""}
                         onChange={(e) =>
                           updateCourse(idx, { awardingBody: e.target.value })
-                        }
-                      />
-                    </Field>
-
-                    <Field label="Duration">
-                      <input
-                        className={inputCls}
-                        placeholder="e.g. 3 Years Full-Time"
-                        value={course.duration || ""}
-                        onChange={(e) =>
-                          updateCourse(idx, { duration: e.target.value })
                         }
                       />
                     </Field>
@@ -495,25 +782,43 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
                       />
                     </Field>
 
-                    <Field label="Apply Button Route">
-                      <input
-                        className={inputCls}
-                        placeholder="/contact"
-                        value={course.applyLink || ""}
-                        onChange={(e) =>
-                          updateCourse(idx, { applyLink: e.target.value })
-                        }
-                      />
-                    </Field>
-
                     <Field label="URL Slug">
-                      <input
-                        className={inputCls}
-                        value={course.slug || ""}
-                        onChange={(e) =>
-                          updateCourse(idx, { slug: e.target.value })
-                        }
-                      />
+                      <div className="flex items-center gap-2">
+                        <input
+                          className={inputCls}
+                          placeholder="auto-generated-from-title"
+                          value={course.slug || ""}
+                          onChange={(e) => {
+                            const courseKey = course.id || idx;
+                            setManualSlugs((prev) => ({
+                              ...prev,
+                              [courseKey]: true,
+                            }));
+                            updateCourse(idx, {
+                              slug: slugify(e.target.value),
+                            });
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          title="Generate slug from title"
+                          onClick={() => {
+                            const courseKey = course.id || idx;
+                            setManualSlugs((prev) => ({
+                              ...prev,
+                              [courseKey]: false,
+                            }));
+                            updateCourse(idx, {
+                              slug: slugify(course.title || ""),
+                            });
+                          }}
+                          className="h-9 shrink-0 rounded-xl border-amber-500/40 px-3 text-[11px] hover:bg-amber-500/10"
+                        >
+                          Sync
+                        </Button>
+                      </div>
                     </Field>
                   </div>
 
@@ -561,21 +866,38 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
                   <div className="rounded-2xl border border-amber-500/30 bg-background/50 p-4">
                     <AdminRepeaterList
                       compact
-                      title="Curriculum & Core Modules (Slide-Over Drawer)"
-                      subtitle="Each block renders as a Year/Semester card inside the student Curriculum drawer."
-                      addLabel="Add Academic Year / Semester"
+                      title={`Curriculum & Core Modules (Year → ${termLabelValue}s Synced Everywhere)`}
+                      subtitle={`Add, rename, or remove ${termLabelValue.toLowerCase()}s inside any year and assign individual credits to each subject.`}
+                      addLabel="Add Academic Year"
                       items={semesters}
-                      onAdd={() =>
+                      onAdd={() => {
+                        const nextYearNum = semesters.length + 1;
+                        const existingTermCount = semesters.reduce(
+                          (sum, s) =>
+                            sum +
+                            (Array.isArray(s.terms)
+                              ? s.terms.length
+                              : termsPerYearValue),
+                          0,
+                        );
+                        const newTerms = Array.from(
+                          { length: termsPerYearValue },
+                          (_, tIdx) => ({
+                            semester: `${termLabelValue} ${existingTermCount + tIdx + 1}`,
+                            modules: [],
+                          }),
+                        );
                         updateCourse(idx, {
+                          durationYears: Math.max(yearsValue, nextYearNum),
                           semesters: [
                             ...semesters,
                             {
-                              year: `Year ${semesters.length + 1} • Core Modules`,
-                              modules: ["New Core Module"],
+                              year: `Year ${nextYearNum} • Core Curriculum`,
+                              terms: newTerms,
                             },
                           ],
-                        })
-                      }
+                        });
+                      }}
                       onRemove={(sIdx) =>
                         updateCourse(idx, {
                           semesters: semesters.filter((_, i) => i !== sIdx),
@@ -586,43 +908,177 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
                           semesters: moveArrayItem(semesters, from, to),
                         })
                       }
-                      getItemTitle={(sem, sIdx) =>
-                        `Block #${sIdx + 1} • ${sem.year || "Untitled Year"} (${(sem.modules || []).length} modules)`
-                      }
-                      renderBody={(sem, sIdx) => (
-                        <div className="space-y-3">
-                          <Field label="Year / Semester Heading">
-                            <input
-                              className={inputCls}
-                              placeholder="e.g. Year 1 • Foundational Computing"
-                              value={sem.year || ""}
-                              onChange={(e) =>
-                                updateCourse(idx, {
-                                  semesters: semesters.map((item, i) =>
-                                    i === sIdx
-                                      ? { ...item, year: e.target.value }
-                                      : item,
-                                  ),
-                                })
-                              }
-                            />
-                          </Field>
+                      getItemTitle={(sem, sIdx) => {
+                        const totalMods = Array.isArray(sem.terms)
+                          ? sem.terms.reduce(
+                              (sum, t) => sum + (t.modules?.length || 0),
+                              0,
+                            )
+                          : (sem.modules || []).length;
+                        const totalCredits = Array.isArray(sem.terms)
+                          ? sem.terms.reduce(
+                              (sum, t) =>
+                                sum + getTermTotalCredits(t.modules || []),
+                              0,
+                            )
+                          : getTermTotalCredits(sem.modules || []);
+                        const termCount = Array.isArray(sem.terms)
+                          ? sem.terms.length
+                          : termsPerYearValue;
+                        return `Year #${sIdx + 1} • ${sem.year || "Untitled Year"} (${termCount} ${termLabelValue}${termCount === 1 ? "" : "s"}, ${totalMods} subjects${totalCredits > 0 ? `, ${totalCredits} Cr` : ""})`;
+                      }}
+                      renderBody={(sem, sIdx) => {
+                        const yearNum = sIdx + 1;
+                        const terms = Array.isArray(sem.terms) ? sem.terms : [];
 
-                          <StringListEditor
-                            title="Core Modules in This Year"
-                            addLabel="Add Module"
-                            placeholder="e.g. Distributed Systems & Cloud Architecture"
-                            items={sem.modules || []}
-                            onChange={(modules) =>
-                              updateCourse(idx, {
-                                semesters: semesters.map((item, i) =>
-                                  i === sIdx ? { ...item, modules } : item,
-                                ),
-                              })
-                            }
-                          />
-                        </div>
-                      )}
+                        return (
+                          <div className="space-y-4">
+                            <div className="flex flex-wrap items-end justify-between gap-3">
+                              <div className="min-w-[220px] flex-1">
+                                <Field label={`Year ${yearNum} Heading`}>
+                                  <input
+                                    className={inputCls}
+                                    placeholder={`e.g. Year ${yearNum} • Foundations`}
+                                    value={sem.year || ""}
+                                    onChange={(e) =>
+                                      updateCourse(idx, {
+                                        semesters: semesters.map((item, i) =>
+                                          i === sIdx
+                                            ? { ...item, year: e.target.value }
+                                            : item,
+                                        ),
+                                      })
+                                    }
+                                  />
+                                </Field>
+                              </div>
+
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  updateCourse(idx, {
+                                    semesters: semesters.map((item, i) => {
+                                      if (i !== sIdx) return item;
+                                      const nextTerms = [
+                                        ...terms,
+                                        {
+                                          semester: `${termLabelValue} ${terms.length + 1}`,
+                                          modules: [],
+                                        },
+                                      ];
+                                      return { ...item, terms: nextTerms };
+                                    }),
+                                  })
+                                }
+                                className="rounded-full border-amber-500/40 text-xs hover:bg-amber-500/10"
+                              >
+                                <Plus className="mr-1 h-3.5 w-3.5 text-amber-500" />
+                                <span>Add {termLabelValue}</span>
+                              </Button>
+                            </div>
+
+                            {terms.length === 0 ? (
+                              <p className="rounded-xl border border-dashed border-border/70 p-4 text-center text-xs text-muted-foreground">
+                                No {termLabelValue.toLowerCase()}s added for
+                                Year {yearNum}. Click &ldquo;Add{" "}
+                                {termLabelValue}&rdquo; above.
+                              </p>
+                            ) : (
+                              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                                {terms.map((term, tIdx) => (
+                                  <div key={tIdx} className="space-y-2">
+                                    <div className="flex items-center gap-2">
+                                      <input
+                                        className={inputCls}
+                                        placeholder={`${termLabelValue} ${tIdx + 1}`}
+                                        value={term.semester || ""}
+                                        onChange={(e) =>
+                                          updateCourse(idx, {
+                                            semesters: semesters.map(
+                                              (item, i) => {
+                                                if (i !== sIdx) return item;
+                                                const nextTerms = terms.map(
+                                                  (t, ti) =>
+                                                    ti === tIdx
+                                                      ? {
+                                                          ...t,
+                                                          semester:
+                                                            e.target.value,
+                                                        }
+                                                      : t,
+                                                );
+                                                return {
+                                                  ...item,
+                                                  terms: nextTerms,
+                                                };
+                                              },
+                                            ),
+                                          })
+                                        }
+                                      />
+                                      <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="ghost"
+                                        onClick={() =>
+                                          updateCourse(idx, {
+                                            semesters: semesters.map(
+                                              (item, i) => {
+                                                if (i !== sIdx) return item;
+                                                return {
+                                                  ...item,
+                                                  terms: terms.filter(
+                                                    (_, ti) => ti !== tIdx,
+                                                  ),
+                                                };
+                                              },
+                                            ),
+                                          })
+                                        }
+                                        className="h-9 w-9 shrink-0 text-destructive hover:bg-destructive/10"
+                                        title={`Remove ${term.semester || termLabelValue}`}
+                                      >
+                                        <Trash2 className="h-4 w-4" />
+                                      </Button>
+                                    </div>
+
+                                    <ModuleListEditor
+                                      title={
+                                        term.semester ||
+                                        `${termLabelValue} ${tIdx + 1}`
+                                      }
+                                      addLabel="Add Subject"
+                                      placeholder="e.g. Distributed Systems & Cloud Architecture"
+                                      items={term.modules || []}
+                                      onChange={(modules) =>
+                                        updateCourse(idx, {
+                                          semesters: semesters.map(
+                                            (item, i) => {
+                                              if (i !== sIdx) return item;
+                                              const nextTerms = terms.map(
+                                                (t, ti) =>
+                                                  ti === tIdx
+                                                    ? { ...t, modules }
+                                                    : t,
+                                              );
+                                              return {
+                                                ...item,
+                                                terms: nextTerms,
+                                              };
+                                            },
+                                          ),
+                                        })
+                                      }
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }}
                     />
                   </div>
                 </div>

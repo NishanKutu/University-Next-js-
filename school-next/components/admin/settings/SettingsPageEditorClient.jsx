@@ -17,8 +17,11 @@ import {
   Sliders,
 } from "lucide-react";
 
-const API_BASE_URL =
+const RAW_API_BASE =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+const API_BASE_URL = RAW_API_BASE.endsWith("/api")
+  ? RAW_API_BASE
+  : `${RAW_API_BASE}/api`;
 
 const DEFAULT_SETTINGS = {
   institutionName: "Academic Portal",
@@ -37,11 +40,11 @@ const DEFAULT_SETTINGS = {
     campusAddress: "Main Academic Campus",
   },
   navigationLinks: [
-    { label: "Home", href: "/" },
-    { label: "Courses", href: "/courses" },
-    { label: "Events", href: "/events" },
-    { label: "Scholarships", href: "/scholarships" },
+    { label: "Overview", href: "/" },
+    { label: "Scholarships", href: "/scholarship-programs" },
+    { label: "Events & News", href: "/events" },
     { label: "Contact", href: "/contact" },
+    { label: "Courses", href: "/courses" },
   ],
   socialLinks: [
     { platform: "LinkedIn", url: "https://linkedin.com" },
@@ -53,7 +56,7 @@ const DEFAULT_SETTINGS = {
       links: [
         { label: "Undergraduate Programs", href: "/courses" },
         { label: "Postgraduate Degrees", href: "/courses" },
-        { label: "Scholarships & Aid", href: "/scholarships" },
+        { label: "Scholarships & Aid", href: "/scholarship-programs" },
       ],
     },
     {
@@ -92,17 +95,15 @@ export default function SettingsPageEditorClient({ initialData = {} }) {
         ...DEFAULT_SETTINGS.contactSummary,
         ...(raw.contactSummary || {}),
       },
-      navigationLinks:
-        Array.isArray(raw.navigationLinks) && raw.navigationLinks.length > 0
-          ? raw.navigationLinks
-          : DEFAULT_SETTINGS.navigationLinks,
+      navigationLinks: Array.isArray(raw.navigationLinks)
+        ? raw.navigationLinks
+        : DEFAULT_SETTINGS.navigationLinks,
       socialLinks: Array.isArray(raw.socialLinks)
         ? raw.socialLinks
         : DEFAULT_SETTINGS.socialLinks,
-      footerColumns:
-        Array.isArray(raw.footerColumns) && raw.footerColumns.length > 0
-          ? raw.footerColumns
-          : DEFAULT_SETTINGS.footerColumns,
+      footerColumns: Array.isArray(raw.footerColumns)
+        ? raw.footerColumns
+        : DEFAULT_SETTINGS.footerColumns,
       seo: {
         ...DEFAULT_SETTINGS.seo,
         ...(raw.seo || {}),

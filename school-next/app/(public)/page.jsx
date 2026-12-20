@@ -23,11 +23,24 @@ import NewsEventsSection, {
   defaultNewsEventsData,
 } from "@/components/home/NewsEventsSection";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+// async function getHomeData() {
+//   try {
+//     const res = await fetchHomePageData();
+//     return res?.data || res || {};
+//   } catch {
+//     return {};
+//   }
+// }
+
 async function getHomeData() {
   try {
     const res = await fetchHomePageData();
     return res?.data || res || {};
-  } catch {
+  } catch (err) {
+    console.error("getHomeData failed:", err);
     return {};
   }
 }

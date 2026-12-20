@@ -49,11 +49,28 @@ const TABS = [
 ];
 
 export default function HomePageEditorClient({ initialData = {} }) {
-  const buildMergedState = React.useCallback(
-    (raw = {}) => ({
-      hero: { ...defaultHeroData, ...(raw.hero || {}) },
+  const buildMergedState = React.useCallback((raw = {}) => {
+    const hasSavedGallery = Array.isArray(raw.hero?.galleryImages);
+    const hasSavedCourseLevels = Array.isArray(raw.courses?.levels);
+
+    return {
+      hero: {
+        ...defaultHeroData,
+        ...(raw.hero || {}),
+        galleryImages: hasSavedGallery
+          ? raw.hero.galleryImages.filter(
+              (img) => img && typeof img.url === "string",
+            )
+          : defaultHeroData.galleryImages,
+      },
       orbit: { ...defaultOrbitData, ...(raw.orbit || {}) },
-      courses: { ...defaultCourseData, ...(raw.courses || {}) },
+      courses: {
+        ...defaultCourseData,
+        ...(raw.courses || {}),
+        levels: hasSavedCourseLevels
+          ? raw.courses.levels
+          : defaultCourseData.levels,
+      },
       joinUs: { ...defaultJoinUsData, ...(raw.joinUs || {}) },
       partner: { ...defaultPartnerData, ...(raw.partner || {}) },
       scholarships: { ...defaultScholarshipData, ...(raw.scholarships || {}) },
@@ -68,9 +85,8 @@ export default function HomePageEditorClient({ initialData = {} }) {
           "Discover globally recognized degrees in Computing, AI, Cybersecurity, and Business.",
         ogImage: raw.seo?.ogImage || "",
       },
-    }),
-    [],
-  );
+    };
+  }, []);
 
   const [formData, setFormData] = React.useState(() =>
     buildMergedState(initialData),

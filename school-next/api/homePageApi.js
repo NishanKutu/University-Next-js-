@@ -1,6 +1,10 @@
 import { apiRequest } from "./client";
 
-export const fetchHomePageData = () => apiRequest("/api/pages/home");
+
+// export const fetchHomePageData = () => apiRequest("/api/pages/home");
+
+export const fetchHomePageData = () =>
+  apiRequest("/api/pages/home", { cache: "no-store" });
 
 export const updateHomePageSection = (sectionKey, payload) =>
   apiRequest(`/api/pages/home/${sectionKey}`, {

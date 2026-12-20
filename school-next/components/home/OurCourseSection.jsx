@@ -214,6 +214,39 @@ const cardThemeMap = {
   },
 };
 
+function toCourseSlug(value = "") {
+  return String(value)
+    .toLowerCase()
+    .trim()
+    .replace(/&/g, "and")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+// function getCourseHref(course) {
+//   const raw = String(course?.slug || "").trim();
+//   if (raw.startsWith("/courses?course=") || raw.startsWith("/courses/")) {
+//     return raw;
+//   }
+//   if (!raw || raw === "/contact" || raw === "/courses") {
+//     const key = toCourseSlug(course?.subtitle || course?.title || course?.id);
+//     return key ? `/courses?course=${encodeURIComponent(key)}` : "/courses";
+//   }
+//   return raw;
+// }
+
+function getCourseHref(course) {
+  const raw = String(course?.slug || "").trim();
+  if (raw.startsWith("/courses?course=") || raw.startsWith("/courses/")) {
+    return raw;
+  }
+  if (!raw || raw === "/contact" || raw === "/courses") {
+    const key = toCourseSlug(course?.title || course?.subtitle || course?.id);
+    return key ? `/courses?course=${encodeURIComponent(key)}` : "/courses";
+  }
+  return raw;
+}
+
 export default function OurCourseSection({ courseData }) {
   const eyebrow = courseData?.eyebrow ?? defaultCourseData.eyebrow;
   const title = courseData?.title ?? defaultCourseData.title;
@@ -221,10 +254,9 @@ export default function OurCourseSection({ courseData }) {
   const viewAllLabel =
     courseData?.viewAllLabel ?? defaultCourseData.viewAllLabel;
   const viewAllLink = courseData?.viewAllLink ?? defaultCourseData.viewAllLink;
-  const levels =
-    courseData?.levels && courseData.levels.length > 0
-      ? courseData.levels
-      : defaultCourseData.levels;
+  const levels = Array.isArray(courseData?.levels)
+    ? courseData.levels
+    : defaultCourseData.levels;
 
   // Default to "Bachelors" (index 1) if present, otherwise index 0
   const [selectedLevelIdx, setSelectedLevelIdx] = React.useState(
@@ -353,7 +385,7 @@ export default function OurCourseSection({ courseData }) {
             return (
               <Link
                 key={course.id || idx}
-                href={course.slug || "/contact"}
+                href={getCourseHref(course)}
                 className={`group relative flex min-h-[210px] flex-col justify-between overflow-hidden rounded-2xl border p-6 transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl ${theme.cardBg}`}
               >
                 {/* Decorative soft corner orb */}

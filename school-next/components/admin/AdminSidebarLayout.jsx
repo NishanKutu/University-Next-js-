@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { clearAuthSession, getStoredToken } from "@/lib/authSession";
 import {
   LayoutDashboard,
   Home,
@@ -13,6 +14,7 @@ import {
   CalendarDays,
   MapPin,
   Inbox,
+  GraduationCap,
   Users,
   Settings,
   SunMedium,
@@ -57,7 +59,18 @@ const ADMIN_NAV_GROUPS = [
     ],
   },
   {
-    title: "System & Portals",
+    title: "Portals",
+    items: [
+      {
+        href: "/admin/student-portal",
+        label: "Student Portal",
+        icon: GraduationCap,
+      },
+      { href: "/admin/faculty-portal", label: "Faculty Portal", icon: Users },
+    ],
+  },
+  {
+    title: "System",
     items: [
       { href: "/admin/users", label: "Roles & Accounts", icon: Users },
       {
@@ -69,53 +82,78 @@ const ADMIN_NAV_GROUPS = [
   },
 ];
 
+function subscribeStorage(onStoreChange) {
+  window.addEventListener("storage", onStoreChange);
+  return () => window.removeEventListener("storage", onStoreChange);
+}
+
 export default function AdminSidebarLayout({ children }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
   const [unreadCount, setUnreadCount] = React.useState(0);
 
-  const fetchUnreadCount = React.useCallback(async () => {
+  const currentUserRaw = React.useSyncExternalStore(
+    subscribeStorage,
+    () => window.localStorage.getItem("institutional_user") || "",
+    () => "",
+  );
+
+  const currentUser = React.useMemo(() => {
+    if (!currentUserRaw) return null;
     try {
-      const res = await fetch(`${API_BASE_URL}/contact`, {
-        cache: "no-store",
-      });
-      if (!res.ok) return;
-      const json = await res.json();
-      const list = Array.isArray(json?.data)
-        ? json.data
-        : Array.isArray(json)
-          ? json
-          : [];
-      const unread = list.filter(
-        (item) => (item?.status || "New").toLowerCase() === "new",
-      ).length;
-      setUnreadCount(unread);
+      return JSON.parse(currentUserRaw);
     } catch {
-      // Keep last known count on transient network error
+      return null;
     }
-  }, []);
+  }, [currentUserRaw]);
+
+  const handleLogout = () => {
+    clearAuthSession();
+    router.push("/login?role=admin");
+    router.refresh();
+  };
 
   React.useEffect(() => {
-    const initialTimer = setTimeout(() => {
-      void fetchUnreadCount();
-    }, 0);
-    const interval = setInterval(() => {
-      void fetchUnreadCount();
-    }, 5000);
-    const handleSync = () => {
-      void fetchUnreadCount();
-    };
+    let active = true;
 
-    window.addEventListener("focus", handleSync);
-    window.addEventListener("inquiries:updated", handleSync);
+    async function syncUnreadCount() {
+      try {
+        const token = getStoredToken();
+        const res = await fetch(`${API_BASE_URL}/contact`, {
+          cache: "no-store",
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        const list = Array.isArray(json?.data)
+          ? json.data
+          : Array.isArray(json)
+            ? json
+            : [];
+        const unread = list.filter(
+          (item) => (item?.status || "New").toLowerCase() === "new",
+        ).length;
+        if (active) {
+          setUnreadCount(unread);
+        }
+      } catch {
+        // Keep last known count on transient network error
+      }
+    }
+
+    syncUnreadCount();
+    const interval = setInterval(syncUnreadCount, 5000);
+    window.addEventListener("focus", syncUnreadCount);
+    window.addEventListener("inquiries:updated", syncUnreadCount);
 
     return () => {
-      clearTimeout(initialTimer);
+      active = false;
       clearInterval(interval);
-      window.removeEventListener("focus", handleSync);
-      window.removeEventListener("inquiries:updated", handleSync);
+      window.removeEventListener("focus", syncUnreadCount);
+      window.removeEventListener("inquiries:updated", syncUnreadCount);
     };
-  }, [fetchUnreadCount, pathname]);
+  }, [pathname]);
 
   const isRouteActive = (href) =>
     href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
@@ -212,11 +250,17 @@ export default function AdminSidebarLayout({ children }) {
               <ShieldCheck className="h-4 w-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-bold text-foreground">
-                System Administrator
+              <p
+                suppressHydrationWarning
+                className="truncate text-xs font-bold text-foreground"
+              >
+                {currentUser?.name || "System Administrator"}
               </p>
-              <p className="truncate text-[11px] text-muted-foreground">
-                admin@institution.edu
+              <p
+                suppressHydrationWarning
+                className="truncate text-[11px] text-muted-foreground"
+              >
+                {currentUser?.email || "admin@gmail.com"}
               </p>
             </div>
           </div>
@@ -235,15 +279,14 @@ export default function AdminSidebarLayout({ children }) {
             </Button>
 
             <Button
-              asChild
+              type="button"
               variant="ghost"
               size="icon"
+              onClick={handleLogout}
               title="Sign out"
-              className="h-8 w-8 rounded-lg text-muted-foreground hover:text-red-500"
+              className="h-8 w-8 cursor-pointer rounded-lg text-muted-foreground hover:text-red-500"
             >
-              <Link href="/login?role=admin">
-                <LogOut className="h-3.5 w-3.5" />
-              </Link>
+              <LogOut className="h-3.5 w-3.5" />
             </Button>
           </div>
         </div>

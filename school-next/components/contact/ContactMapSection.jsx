@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import {
   MapPin,
@@ -40,23 +41,12 @@ export default function ContactMapSection({
   const activeName = activeCampus.label || merged.campusName;
   const activeAddress = activeCampus.address || merged.address;
 
-  const resolvedEmbedSrc = React.useMemo(() => {
-    if (
-      merged.embedUrl &&
-      merged.embedUrl.trim().length > 0 &&
-      selectedCampusIdx === 0
-    ) {
-      return merged.embedUrl.trim();
-    }
-    return `https://maps.google.com/maps?q=${activeLat},${activeLng}&z=${activeZoom}&t=${mapType}&output=embed`;
-  }, [
-    merged.embedUrl,
-    selectedCampusIdx,
-    activeLat,
-    activeLng,
-    activeZoom,
-    mapType,
-  ]);
+  const resolvedEmbedSrc =
+    merged.embedUrl &&
+    merged.embedUrl.trim().length > 0 &&
+    selectedCampusIdx === 0
+      ? merged.embedUrl.trim()
+      : `https://maps.google.com/maps?q=${activeLat},${activeLng}&z=${activeZoom}&t=${mapType}&output=embed`;
 
   const externalDirectionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${activeLat},${activeLng}`;
 
@@ -73,8 +63,12 @@ export default function ContactMapSection({
   };
 
   return (
-    <section
+    <motion.section
       id="campus-map"
+      initial={{ opacity: 0, y: 36 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.15 }}
+      transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
       className="relative z-10 mx-auto max-w-7xl scroll-mt-20 px-4 pt-6 pb-20 sm:px-6 lg:px-8"
     >
       {/* Section Header & Campus Switcher */}
@@ -217,6 +211,6 @@ export default function ContactMapSection({
           </div>
         )}
       </div>
-    </section>
+    </motion.section>
   );
 }

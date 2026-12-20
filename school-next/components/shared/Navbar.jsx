@@ -162,7 +162,7 @@ export function Search({ className, navItems = DEFAULT_NAV_ITEMS }) {
   // Global ⌘K / Ctrl+K shortcut
   React.useEffect(() => {
     const down = (e) => {
-      if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
+      if (e.key?.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         setOpen((prev) => {
           if (!prev) {

@@ -39,19 +39,18 @@ export function HeroEditor({ data = {}, onChange }) {
       [group]: { ...(data[group] || {}), [key]: val },
     });
 
-  const galleryImages =
-    data.galleryImages && data.galleryImages.length > 0
-      ? data.galleryImages
-      : data.centerImage?.url
-        ? [
-            {
-              id: "hero-img-1",
-              url: data.centerImage.url,
-              alt: data.centerImage.alt || "Campus Landmark",
-              caption: data.centerImage.caption || "",
-            },
-          ]
-        : [];
+  const galleryImages = Array.isArray(data.galleryImages)
+    ? data.galleryImages
+    : data.centerImage?.url
+      ? [
+          {
+            id: "hero-img-1",
+            url: data.centerImage.url,
+            alt: data.centerImage.alt || "Campus Landmark",
+            caption: data.centerImage.caption || "",
+          },
+        ]
+      : [];
 
   const syncGallery = (nextList) => {
     const primary = nextList[0] || {
@@ -613,7 +612,7 @@ export function CourseEditor({ data = {}, onChange }) {
                         title: "New Programme",
                         subtitle: "BSc (Hons) New Programme",
                         accentColor: "sky",
-                        slug: "/courses",
+                        slug: "/courses?course=new-programme",
                       },
                     ])
                   }
@@ -701,6 +700,7 @@ export function CourseEditor({ data = {}, onChange }) {
                       <Field label="Destination Route">
                         <input
                           className={inputCls}
+                          placeholder="/courses?course=bsc-hons-computing"
                           value={course.slug || ""}
                           onChange={(e) =>
                             updateStreamCourses(lIdx, sIdx, (curr) =>

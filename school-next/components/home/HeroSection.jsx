@@ -80,17 +80,19 @@ export default function HeroSection({ heroData }) {
   }, []);
 
   const slides = React.useMemo(() => {
-    const rawList =
-      heroData?.galleryImages && heroData.galleryImages.length > 0
-        ? heroData.galleryImages.filter((item) => item?.url)
-        : heroData?.centerImage?.url
-          ? [heroData.centerImage]
-          : defaultHeroData.galleryImages;
-
-    return rawList.length > 0 ? rawList : defaultHeroData.galleryImages;
+    if (Array.isArray(heroData?.galleryImages)) {
+      return heroData.galleryImages.filter(
+        (item) =>
+          item && typeof item.url === "string" && item.url.trim() !== "",
+      );
+    }
+    if (heroData?.centerImage?.url && heroData.centerImage.url.trim() !== "") {
+      return [heroData.centerImage];
+    }
+    return defaultHeroData.galleryImages;
   }, [heroData]);
 
-  const primarySlide = slides[0];
+  const primarySlide = slides[0] || null;
 
   const [lightboxOpen, setLightboxOpen] = React.useState(false);
   const [activeIndex, setActiveIndex] = React.useState(0);
@@ -99,6 +101,7 @@ export default function HeroSection({ heroData }) {
   const safeActiveIndex = activeIndex >= slides.length ? 0 : activeIndex;
 
   const openLightbox = (startIndex = 0) => {
+    if (slides.length === 0) return;
     const safeIndex = Math.min(Math.max(0, startIndex), slides.length - 1);
     setActiveIndex(safeIndex);
     setLightboxOpen(true);
@@ -107,6 +110,7 @@ export default function HeroSection({ heroData }) {
   const closeLightbox = () => setLightboxOpen(false);
 
   const goPrev = React.useCallback(() => {
+    if (slides.length === 0) return;
     setActiveIndex((prev) => {
       const current = prev >= slides.length ? 0 : prev;
       return (current - 1 + slides.length) % slides.length;
@@ -114,6 +118,7 @@ export default function HeroSection({ heroData }) {
   }, [slides.length]);
 
   const goNext = React.useCallback(() => {
+    if (slides.length === 0) return;
     setActiveIndex((prev) => {
       const current = prev >= slides.length ? 0 : prev;
       return (current + 1) % slides.length;
@@ -229,40 +234,45 @@ export default function HeroSection({ heroData }) {
             <button
               type="button"
               onClick={() => openLightbox(0)}
+              disabled={slides.length === 0}
               aria-label="Open campus photo gallery"
               className={`group relative flex items-center justify-center rounded-full transition-all duration-700 delay-100 ease-out focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-500/40 ${
                 entered
                   ? "scale-100 opacity-100 blur-0"
                   : "scale-90 opacity-0 blur-[2px]"
-              }`}
+              } ${slides.length === 0 ? "cursor-default" : "cursor-pointer"}`}
             >
               <div className="absolute -inset-3 rounded-full bg-gradient-to-tr from-amber-500/25 via-transparent to-slate-400/20 blur-md transition-all duration-500 group-hover:scale-105 group-hover:from-amber-500/40" />
 
               <div className="relative h-64 w-64 overflow-hidden rounded-full border-2 border-border/80 bg-card p-2 shadow-2xl sm:h-80 sm:w-80 xl:h-[340px] xl:w-[340px]">
-                <div className="relative h-full w-full overflow-hidden rounded-full">
-                  <Image
-                    src={primarySlide.url}
-                    alt={primarySlide.alt || "Campus Showcase"}
-                    fill
-                    priority
-                    sizes="(max-width: 640px) 256px, (max-width: 1280px) 320px, 340px"
-                    className="object-cover transition-transform duration-700 group-hover:scale-105"
-                  />
+                <div className="relative h-full w-full overflow-hidden rounded-full bg-muted/40">
+                  {primarySlide?.url ? (
+                    <Image
+                      src={primarySlide.url}
+                      alt={primarySlide.alt || "Campus Showcase"}
+                      fill
+                      priority
+                      sizes="(max-width: 640px) 256px, (max-width: 1280px) 320px, 340px"
+                      className="object-cover transition-transform duration-700 group-hover:scale-105"
+                    />
+                  ) : null}
 
-                  <div className="absolute inset-0 flex flex-col items-center justify-end bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent pb-6 opacity-90 transition-opacity duration-300 group-hover:opacity-100">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-slate-950/80 px-3.5 py-1.5 text-[11px] font-semibold text-white shadow-md backdrop-blur-md transition-transform duration-300 group-hover:scale-105">
-                      <Expand className="h-3.5 w-3.5 text-amber-400" />
-                      <span>
-                        {slides.length > 1
-                          ? `View Gallery (${slides.length})`
-                          : "View Photo"}
+                  {slides.length > 0 && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-end bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent pb-6 opacity-90 transition-opacity duration-300 group-hover:opacity-100">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-slate-950/80 px-3.5 py-1.5 text-[11px] font-semibold text-white shadow-md backdrop-blur-md transition-transform duration-300 group-hover:scale-105">
+                        <Expand className="h-3.5 w-3.5 text-amber-400" />
+                        <span>
+                          {slides.length > 1
+                            ? `View Gallery (${slides.length})`
+                            : "View Photo"}
+                        </span>
                       </span>
-                    </span>
-                  </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {primarySlide.caption && (
+              {primarySlide?.caption && (
                 <div className="absolute -bottom-4 rounded-full border border-border bg-card/95 px-4 py-1 text-[11px] font-medium text-muted-foreground shadow-md backdrop-blur-md">
                   {primarySlide.caption}
                 </div>
@@ -352,7 +362,7 @@ export default function HeroSection({ heroData }) {
       </div>
 
       {/* ---------------- FULL-SCREEN GALLERY LIGHTBOX MODAL ---------------- */}
-      {lightboxOpen && (
+      {lightboxOpen && activeSlide && (
         <div
           role="dialog"
           aria-modal="true"

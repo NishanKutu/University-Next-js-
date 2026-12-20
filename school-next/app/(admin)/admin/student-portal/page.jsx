@@ -1,0 +1,1432 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { API_BASE_URL, getStoredToken } from "@/lib/authSession";
+import { Button } from "@/components/ui/button";
+import {
+  Award,
+  BarChart3,
+  Bell,
+  BookOpen,
+  FileText,
+  Loader2,
+  Plus,
+  Save,
+  Trash2,
+  CheckCircle2,
+  AlertCircle,
+  ExternalLink,
+  RotateCcw,
+} from "lucide-react";
+
+const TABS = [
+  { id: "board-exams", label: "Board Exam", icon: Award },
+  { id: "academics", label: "Attendance & Grades", icon: BarChart3 },
+  { id: "announcements", label: "Announcements", icon: Bell },
+  { id: "assignments", label: "Assignments", icon: FileText },
+  { id: "faculty-courses", label: "Faculty & Courses", icon: BookOpen },
+];
+
+const DEFAULT_STUDENT_PORTAL_CMS = {
+  brandTitle: "Student",
+  brandAccent: "Portal",
+  brandSubtitle: "Academic Workspace",
+  navSectionTitle: "Student Navigation",
+  headerSubtitle: "Student Academic Dashboard & Coursework",
+  publicSiteLabel: "Public Site",
+  catalogButtonLabel: "Full Course Catalog",
+  navItems: [
+    { href: "/student", label: "Faculty & Courses", icon: "BookOpen" },
+    {
+      href: "/student/assignments",
+      label: "Assignments & PDFs",
+      icon: "FileText",
+    },
+    {
+      href: "/student/announcements",
+      label: "Announcements & Notices",
+      icon: "Bell",
+    },
+    {
+      href: "/student/academics",
+      label: "Attendance & Grades",
+      icon: "BarChart3",
+    },
+    { href: "/student/board-exams", label: "Board Exam", icon: "Award" },
+  ],
+  dashboard: {
+    welcomePrefix: "Welcome back,",
+    departmentPrefix: "Department of",
+    lockNotice: "Academic record & enrollment managed by Administration",
+    enrolledBadge: "YOUR ENROLLED PROGRAMME",
+    curriculumHeading: "Curriculum & Core Modules (Synced with CMS)",
+    kpiLabels: {
+      programmes: "Department Programmes",
+      assignments: "Pending Assignments",
+      notices: "Active Notices",
+      attendance: "Overall Attendance",
+    },
+  },
+  academics: {
+    badge: "Internal Evaluation & Attendance",
+    title: "Attendance & Internal Grades",
+    attendanceThreshold: 75,
+    summaryLabels: {
+      attendance: "Cumulative Attendance",
+      internal: "Avg. Total Internal (out of 50)",
+      credits: "Enrolled Credits",
+      forwardedBadge: "Forwarded to Board Exam",
+      eligibleLabel: "Eligible",
+      lowAttendanceLabel: "Low Attendance",
+    },
+    tabs: {
+      attendance: "Attendance",
+      practical: "Practical (25%)",
+      internal: "Final Internal Grade (50%)",
+    },
+    emptyMessage: "No attendance or internal grade records published yet.",
+  },
+  boardExams: {
+    badge: "Published Board Results",
+    title: "Board Exam Results",
+    subtitlePrefix: "Official semester results uploaded by Administration for",
+    publishedLabel: "Published",
+    pendingLabel: "Pending",
+    emptyMessage: "No board exam results uploaded yet.",
+  },
+  assignments: {
+    title: "Course Assignments & PDF Submission",
+    submitLabel: "Submit PDF",
+    resubmitLabel: "Resubmit PDF",
+    unsubmitLabel: "Unsubmit",
+    uploadingLabel: "Uploading PDF...",
+    lockedNotice:
+      "This submission has been graded by faculty and is locked from further edits or unsubmission.",
+    emptyMessagePrefix: "No active assignments posted for",
+  },
+  announcements: {
+    badge: "Notice Board & Deadlines",
+    title: "Announcements, Exam Forms & Event Registrations",
+    subtitlePrefix:
+      "Stay updated on examination form submission windows, campus event registrations, and notices for",
+    pinnedLabel: "PINNED",
+    defaultCtaLabel: "Open Details",
+    emptyMessage: "No announcements found in this category.",
+  },
+};
+
+function mergeStudentCms(incoming = {}) {
+  return {
+    ...DEFAULT_STUDENT_PORTAL_CMS,
+    ...incoming,
+    navItems:
+      Array.isArray(incoming.navItems) && incoming.navItems.length > 0
+        ? incoming.navItems
+        : DEFAULT_STUDENT_PORTAL_CMS.navItems,
+    dashboard: {
+      ...DEFAULT_STUDENT_PORTAL_CMS.dashboard,
+      ...(incoming.dashboard || {}),
+      kpiLabels: {
+        ...DEFAULT_STUDENT_PORTAL_CMS.dashboard.kpiLabels,
+        ...(incoming.dashboard?.kpiLabels || {}),
+      },
+    },
+    academics: {
+      ...DEFAULT_STUDENT_PORTAL_CMS.academics,
+      ...(incoming.academics || {}),
+      summaryLabels: {
+        ...DEFAULT_STUDENT_PORTAL_CMS.academics.summaryLabels,
+        ...(incoming.academics?.summaryLabels || {}),
+      },
+      tabs: {
+        ...DEFAULT_STUDENT_PORTAL_CMS.academics.tabs,
+        ...(incoming.academics?.tabs || {}),
+      },
+    },
+    boardExams: {
+      ...DEFAULT_STUDENT_PORTAL_CMS.boardExams,
+      ...(incoming.boardExams || {}),
+    },
+    assignments: {
+      ...DEFAULT_STUDENT_PORTAL_CMS.assignments,
+      ...(incoming.assignments || {}),
+    },
+    announcements: {
+      ...DEFAULT_STUDENT_PORTAL_CMS.announcements,
+      ...(incoming.announcements || {}),
+    },
+  };
+}
+
+function getAuthHeaders() {
+  const token = getStoredToken();
+  return {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+function Field({ label, value, onChange, type = "text", multiline = false }) {
+  return (
+    <div className="space-y-1">
+      <label className="block text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+        {label}
+      </label>
+      {multiline ? (
+        <textarea
+          rows={2}
+          value={value ?? ""}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-full rounded-xl border border-border/80 bg-background px-3 py-2 text-xs text-foreground focus:border-emerald-500 focus:outline-none"
+        />
+      ) : (
+        <input
+          type={type}
+          value={value ?? ""}
+          onChange={(e) =>
+            onChange(
+              type === "number" ? Number(e.target.value) : e.target.value,
+            )
+          }
+          className="w-full rounded-xl border border-border/80 bg-background px-3 py-2 text-xs text-foreground focus:border-emerald-500 focus:outline-none"
+        />
+      )}
+    </div>
+  );
+}
+
+export default function AdminStudentPortalPage() {
+  const [activeTab, setActiveTab] = React.useState("board-exams");
+  const [loading, setLoading] = React.useState(true);
+  const [savingId, setSavingId] = React.useState("");
+  const [banner, setBanner] = React.useState({ type: "", text: "" });
+
+  const [portalCms, setPortalCms] = React.useState(DEFAULT_STUDENT_PORTAL_CMS);
+  const [courses, setCourses] = React.useState([]);
+  const [records, setRecords] = React.useState([]);
+  const [announcements, setAnnouncements] = React.useState([]);
+  const [assignments, setAssignments] = React.useState([]);
+
+  // Draft edits for records (keyed by record._id)
+  const [boardDrafts, setBoardDrafts] = React.useState({});
+  const [academicDrafts, setAcademicDrafts] = React.useState({});
+
+  // New Announcement form
+  const [newAnn, setNewAnn] = React.useState({
+    title: "",
+    summary: "",
+    category: "Exam Form",
+    targetFaculty: "All",
+    targetSemester: "All",
+    deadlineDate: "",
+    ctaLabel: "View Details",
+    ctaLink: "",
+    pinned: false,
+  });
+
+  // New Assignment form
+  const [newAssign, setNewAssign] = React.useState({
+    title: "",
+    description: "",
+    courseCode: "",
+    courseTitle: "",
+    faculty: "All",
+    semester: "Semester 1",
+    dueDate: "",
+    maxMarks: 100,
+  });
+
+  const showBanner = (type, text) => {
+    setBanner({ type, text });
+    setTimeout(() => setBanner({ type: "", text: "" }), 4000);
+  };
+
+  const fetchOverview = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/admin/student-portal/overview`, {
+        cache: "no-store",
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json();
+      if (!res.ok)
+        throw new Error(json.message || "Failed to load portal data.");
+
+      setPortalCms(mergeStudentCms(json.portalCms || {}));
+      setCourses(json.courses || []);
+      setRecords(json.academicRecords || []);
+      setAnnouncements(json.announcements || []);
+      setAssignments(json.assignments || []);
+
+      const bDraft = {};
+      const aDraft = {};
+      (json.academicRecords || []).forEach((r) => {
+        bDraft[r._id] = {
+          boardMarks: r.boardMarks ?? "",
+          boardGrade: r.boardGrade || "Pending",
+          boardStatus: r.boardStatus || "Published",
+        };
+        aDraft[r._id] = {
+          attendedClasses: r.attendedClasses ?? 0,
+          totalClasses: r.totalClasses ?? 0,
+          internalMarks: r.internalMarks ?? 0,
+          practicalMarks: r.practicalMarks ?? 0,
+          hasPractical: Boolean(r.hasPractical),
+          letterGrade: r.letterGrade || "A",
+        };
+      });
+      setBoardDrafts(bDraft);
+      setAcademicDrafts(aDraft);
+    } catch (err) {
+      showBanner("error", err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    fetchOverview();
+  }, [fetchOverview]);
+
+  // CMS state updaters
+  const updateCmsTop = (key, value) => {
+    setPortalCms((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const updateCmsSection = (section, key, value) => {
+    setPortalCms((prev) => ({
+      ...prev,
+      [section]: { ...prev[section], [key]: value },
+    }));
+  };
+
+  const updateCmsDeep = (section, sub, key, value) => {
+    setPortalCms((prev) => ({
+      ...prev,
+      [section]: {
+        ...prev[section],
+        [sub]: { ...prev[section][sub], [key]: value },
+      },
+    }));
+  };
+
+  const updateNavItem = (index, key, value) => {
+    setPortalCms((prev) => ({
+      ...prev,
+      navItems: prev.navItems.map((item, idx) =>
+        idx === index ? { ...item, [key]: value } : item,
+      ),
+    }));
+  };
+
+  const handleSaveBoardExam = async (recordId) => {
+    setSavingId(recordId);
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/admin/student-portal/board-exams/${recordId}`,
+        {
+          method: "PUT",
+          headers: getAuthHeaders(),
+          body: JSON.stringify(boardDrafts[recordId] || {}),
+        },
+      );
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message || "Save failed.");
+      setRecords((prev) =>
+        prev.map((r) => (r._id === recordId ? json.data : r)),
+      );
+      showBanner("success", "Board exam result published.");
+    } catch (err) {
+      showBanner("error", err.message);
+    } finally {
+      setSavingId("");
+    }
+  };
+
+  const handleSaveAcademic = async (recordId) => {
+    setSavingId(recordId);
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/admin/student-portal/academics/${recordId}`,
+        {
+          method: "PUT",
+          headers: getAuthHeaders(),
+          body: JSON.stringify(academicDrafts[recordId] || {}),
+        },
+      );
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message || "Save failed.");
+      setRecords((prev) =>
+        prev.map((r) => (r._id === recordId ? json.data : r)),
+      );
+      showBanner("success", "Attendance & internal grade updated.");
+    } catch (err) {
+      showBanner("error", err.message);
+    } finally {
+      setSavingId("");
+    }
+  };
+
+  const handleCreateAnnouncement = async (e) => {
+    e.preventDefault();
+    setSavingId("new-ann");
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/admin/student-portal/announcements`,
+        {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: JSON.stringify(newAnn),
+        },
+      );
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message || "Create failed.");
+      setAnnouncements((prev) => [json.data, ...prev]);
+      setNewAnn({
+        title: "",
+        summary: "",
+        category: "Exam Form",
+        targetFaculty: "All",
+        targetSemester: "All",
+        deadlineDate: "",
+        ctaLabel: "View Details",
+        ctaLink: "",
+        pinned: false,
+      });
+      showBanner("success", "Announcement published.");
+    } catch (err) {
+      showBanner("error", err.message);
+    } finally {
+      setSavingId("");
+    }
+  };
+
+  const handleDeleteAnnouncement = async (id) => {
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/admin/student-portal/announcements/${id}`,
+        { method: "DELETE", headers: getAuthHeaders() },
+      );
+      if (!res.ok) throw new Error("Delete failed.");
+      setAnnouncements((prev) => prev.filter((a) => a._id !== id));
+      showBanner("success", "Announcement removed.");
+    } catch (err) {
+      showBanner("error", err.message);
+    }
+  };
+
+  const handleCreateAssignment = async (e) => {
+    e.preventDefault();
+    setSavingId("new-assign");
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/admin/student-portal/assignments`,
+        {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: JSON.stringify(newAssign),
+        },
+      );
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message || "Create failed.");
+      setAssignments((prev) => [json.data, ...prev]);
+      setNewAssign({
+        title: "",
+        description: "",
+        courseCode: "",
+        courseTitle: "",
+        faculty: "All",
+        semester: "Semester 1",
+        dueDate: "",
+        maxMarks: 100,
+      });
+      showBanner("success", "Assignment created.");
+    } catch (err) {
+      showBanner("error", err.message);
+    } finally {
+      setSavingId("");
+    }
+  };
+
+  const handleDeleteAssignment = async (id) => {
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/admin/student-portal/assignments/${id}`,
+        { method: "DELETE", headers: getAuthHeaders() },
+      );
+      if (!res.ok) throw new Error("Delete failed.");
+      setAssignments((prev) => prev.filter((a) => a._id !== id));
+      showBanner("success", "Assignment deleted.");
+    } catch (err) {
+      showBanner("error", err.message);
+    }
+  };
+
+  const handleSaveCmsForm = async (e) => {
+    e.preventDefault();
+    setSavingId("cms-form");
+    try {
+      const res = await fetch(`${API_BASE_URL}/admin/student-portal/cms`, {
+        method: "PUT",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ data: portalCms }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message || "CMS save failed.");
+      setPortalCms(mergeStudentCms(json.data || portalCms));
+      showBanner("success", "Student Portal CMS saved.");
+    } catch (err) {
+      showBanner("error", err.message || "Failed to save CMS.");
+    } finally {
+      setSavingId("");
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-6">
+      <div className="flex flex-col justify-between gap-4 rounded-3xl border border-border/80 bg-card/90 p-6 shadow-xs sm:flex-row sm:items-center">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
+            Student Portal Management
+          </h1>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Publish board exam results, update attendance & internal grades,
+            post announcements or assignments, and edit Student Portal CMS
+            labels.
+          </p>
+        </div>
+        <Button
+          asChild
+          variant="outline"
+          size="sm"
+          className="rounded-full text-xs"
+        >
+          <Link href="/student" target="_blank">
+            <span>Preview Student Portal</span>
+            <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
+          </Link>
+        </Button>
+      </div>
+
+      {banner.text && (
+        <div
+          className={`flex items-center gap-2 rounded-2xl border px-4 py-3 text-xs font-semibold ${
+            banner.type === "error"
+              ? "border-destructive/40 bg-destructive/10 text-destructive"
+              : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+          }`}
+        >
+          {banner.type === "error" ? (
+            <AlertCircle className="h-4 w-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+          )}
+          <span>{banner.text}</span>
+        </div>
+      )}
+
+      {/* Sub-Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-border/70 pb-3">
+        {TABS.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition ${
+                active
+                  ? "bg-emerald-500 text-slate-950"
+                  : "border border-border/80 bg-card/90 text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {loading ? (
+        <div className="flex items-center justify-center gap-2 py-20 text-xs text-muted-foreground">
+          <Loader2 className="h-5 w-5 animate-spin text-emerald-500" />
+          <span>Loading Student Portal admin workspace...</span>
+        </div>
+      ) : activeTab === "board-exams" ? (
+        <div className="overflow-hidden rounded-3xl border border-border/80 bg-card/90 shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-border/70 bg-background/60 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                <tr>
+                  <th className="px-4 py-3.5">Student & Subject</th>
+                  <th className="px-4 py-3.5">Board Marks</th>
+                  <th className="px-4 py-3.5">Final Grade</th>
+                  <th className="px-4 py-3.5">Status</th>
+                  <th className="px-4 py-3.5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {records.map((rec) => {
+                  const d = boardDrafts[rec._id] || {};
+                  return (
+                    <tr key={rec._id}>
+                      <td className="px-4 py-3">
+                        <p className="font-bold text-foreground">
+                          {rec.studentId?.name || "Student"}{" "}
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            ({rec.studentId?.registrationCode || rec.semester})
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {rec.courseCode} • {rec.courseTitle}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <input
+                          type="number"
+                          value={d.boardMarks ?? ""}
+                          onChange={(e) =>
+                            setBoardDrafts((prev) => ({
+                              ...prev,
+                              [rec._id]: {
+                                ...prev[rec._id],
+                                boardMarks: e.target.value,
+                              },
+                            }))
+                          }
+                          placeholder="e.g. 84"
+                          className="w-24 rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs"
+                        />
+                      </td>
+                      <td className="px-4 py-3">
+                        <input
+                          type="text"
+                          value={d.boardGrade || ""}
+                          onChange={(e) =>
+                            setBoardDrafts((prev) => ({
+                              ...prev,
+                              [rec._id]: {
+                                ...prev[rec._id],
+                                boardGrade: e.target.value,
+                              },
+                            }))
+                          }
+                          placeholder="A / A- / Pending"
+                          className="w-24 rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs"
+                        />
+                      </td>
+                      <td className="px-4 py-3">
+                        <select
+                          value={d.boardStatus || "Published"}
+                          onChange={(e) =>
+                            setBoardDrafts((prev) => ({
+                              ...prev,
+                              [rec._id]: {
+                                ...prev[rec._id],
+                                boardStatus: e.target.value,
+                              },
+                            }))
+                          }
+                          className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="Published">Published</option>
+                          <option value="Pending">Pending</option>
+                          <option value="Withheld">Withheld</option>
+                        </select>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={savingId === rec._id}
+                          onClick={() => handleSaveBoardExam(rec._id)}
+                          className="rounded-lg bg-emerald-500 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                        >
+                          <Save className="mr-1 h-3.5 w-3.5" />
+                          <span>Save</span>
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : activeTab === "academics" ? (
+        <div className="overflow-hidden rounded-3xl border border-border/80 bg-card/90 shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-border/70 bg-background/60 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                <tr>
+                  <th className="px-4 py-3.5">Student & Subject</th>
+                  <th className="px-4 py-3.5">Attended / Total</th>
+                  <th className="px-4 py-3.5">Internal (100)</th>
+                  <th className="px-4 py-3.5">Practical (100)</th>
+                  <th className="px-4 py-3.5">Grade</th>
+                  <th className="px-4 py-3.5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {records.map((rec) => {
+                  const d = academicDrafts[rec._id] || {};
+                  return (
+                    <tr key={rec._id}>
+                      <td className="px-4 py-3">
+                        <p className="font-bold text-foreground">
+                          {rec.studentId?.name || "Student"}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {rec.courseCode} • {rec.courseTitle}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            value={d.attendedClasses ?? 0}
+                            onChange={(e) =>
+                              setAcademicDrafts((prev) => ({
+                                ...prev,
+                                [rec._id]: {
+                                  ...prev[rec._id],
+                                  attendedClasses: e.target.value,
+                                },
+                              }))
+                            }
+                            className="w-16 rounded-lg border border-border bg-background px-2 py-1 font-mono text-xs"
+                          />
+                          <span>/</span>
+                          <input
+                            type="number"
+                            value={d.totalClasses ?? 0}
+                            onChange={(e) =>
+                              setAcademicDrafts((prev) => ({
+                                ...prev,
+                                [rec._id]: {
+                                  ...prev[rec._id],
+                                  totalClasses: e.target.value,
+                                },
+                              }))
+                            }
+                            className="w-16 rounded-lg border border-border bg-background px-2 py-1 font-mono text-xs"
+                          />
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <input
+                          type="number"
+                          value={d.internalMarks ?? 0}
+                          onChange={(e) =>
+                            setAcademicDrafts((prev) => ({
+                              ...prev,
+                              [rec._id]: {
+                                ...prev[rec._id],
+                                internalMarks: e.target.value,
+                              },
+                            }))
+                          }
+                          className="w-20 rounded-lg border border-border bg-background px-2 py-1 font-mono text-xs"
+                        />
+                      </td>
+                      <td className="px-4 py-3">
+                        <input
+                          type="number"
+                          value={d.practicalMarks ?? 0}
+                          onChange={(e) =>
+                            setAcademicDrafts((prev) => ({
+                              ...prev,
+                              [rec._id]: {
+                                ...prev[rec._id],
+                                practicalMarks: e.target.value,
+                                hasPractical: Number(e.target.value) > 0,
+                              },
+                            }))
+                          }
+                          className="w-20 rounded-lg border border-border bg-background px-2 py-1 font-mono text-xs"
+                        />
+                      </td>
+                      <td className="px-4 py-3">
+                        <input
+                          type="text"
+                          value={d.letterGrade || ""}
+                          onChange={(e) =>
+                            setAcademicDrafts((prev) => ({
+                              ...prev,
+                              [rec._id]: {
+                                ...prev[rec._id],
+                                letterGrade: e.target.value,
+                              },
+                            }))
+                          }
+                          className="w-16 rounded-lg border border-border bg-background px-2 py-1 font-mono text-xs"
+                        />
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={savingId === rec._id}
+                          onClick={() => handleSaveAcademic(rec._id)}
+                          className="rounded-lg bg-emerald-500 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                        >
+                          <Save className="mr-1 h-3.5 w-3.5" />
+                          <span>Save</span>
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : activeTab === "announcements" ? (
+        <div className="space-y-6">
+          <form
+            onSubmit={handleCreateAnnouncement}
+            className="grid grid-cols-1 gap-3 rounded-3xl border border-border/80 bg-card/90 p-5 sm:grid-cols-2 lg:grid-cols-4"
+          >
+            <input
+              required
+              placeholder="Announcement title"
+              value={newAnn.title}
+              onChange={(e) => setNewAnn({ ...newAnn, title: e.target.value })}
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs sm:col-span-2"
+            />
+            <select
+              value={newAnn.category}
+              onChange={(e) =>
+                setNewAnn({ ...newAnn, category: e.target.value })
+              }
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+            >
+              <option value="Exam Form">Exam Form</option>
+              <option value="Event Registration">Event Registration</option>
+              <option value="Academic Notice">Academic Notice</option>
+              <option value="Scholarship">Scholarship</option>
+            </select>
+            <input
+              type="date"
+              value={newAnn.deadlineDate}
+              onChange={(e) =>
+                setNewAnn({ ...newAnn, deadlineDate: e.target.value })
+              }
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+            />
+            <textarea
+              required
+              rows={2}
+              placeholder="Summary / instructions..."
+              value={newAnn.summary}
+              onChange={(e) =>
+                setNewAnn({ ...newAnn, summary: e.target.value })
+              }
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs sm:col-span-2 lg:col-span-4"
+            />
+            <Button
+              type="submit"
+              disabled={savingId === "new-ann"}
+              className="rounded-xl bg-emerald-500 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+            >
+              <Plus className="mr-1.5 h-3.5 w-3.5" />
+              <span>Publish Notice</span>
+            </Button>
+          </form>
+
+          <div className="space-y-3">
+            {announcements.map((ann) => (
+              <div
+                key={ann._id}
+                className="flex items-start justify-between gap-4 rounded-2xl border border-border/80 bg-card/90 p-4"
+              >
+                <div>
+                  <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-600">
+                    {ann.category}
+                  </span>
+                  <p className="mt-1 text-sm font-bold text-foreground">
+                    {ann.title}
+                  </p>
+                  <p className="text-xs text-muted-foreground">{ann.summary}</p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => handleDeleteAnnouncement(ann._id)}
+                  className="text-muted-foreground hover:text-destructive"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : activeTab === "assignments" ? (
+        <div className="space-y-6">
+          <form
+            onSubmit={handleCreateAssignment}
+            className="grid grid-cols-1 gap-3 rounded-3xl border border-border/80 bg-card/90 p-5 sm:grid-cols-2 lg:grid-cols-4"
+          >
+            <input
+              required
+              placeholder="Assignment title"
+              value={newAssign.title}
+              onChange={(e) =>
+                setNewAssign({ ...newAssign, title: e.target.value })
+              }
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs sm:col-span-2"
+            />
+            <input
+              required
+              placeholder="Course code (e.g. CS-101)"
+              value={newAssign.courseCode}
+              onChange={(e) =>
+                setNewAssign({ ...newAssign, courseCode: e.target.value })
+              }
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+            />
+            <input
+              required
+              type="date"
+              value={newAssign.dueDate}
+              onChange={(e) =>
+                setNewAssign({ ...newAssign, dueDate: e.target.value })
+              }
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+            />
+            <textarea
+              required
+              rows={2}
+              placeholder="Assignment instructions..."
+              value={newAssign.description}
+              onChange={(e) =>
+                setNewAssign({ ...newAssign, description: e.target.value })
+              }
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs sm:col-span-2 lg:col-span-4"
+            />
+            <Button
+              type="submit"
+              disabled={savingId === "new-assign"}
+              className="rounded-xl bg-emerald-500 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+            >
+              <Plus className="mr-1.5 h-3.5 w-3.5" />
+              <span>Create Assignment</span>
+            </Button>
+          </form>
+
+          <div className="space-y-3">
+            {assignments.map((item) => (
+              <div
+                key={item._id}
+                className="flex items-start justify-between gap-4 rounded-2xl border border-border/80 bg-card/90 p-4"
+              >
+                <div>
+                  <span className="font-mono text-[11px] font-bold text-emerald-600">
+                    {item.courseCode} • {item.faculty} • {item.semester}
+                  </span>
+                  <p className="mt-1 text-sm font-bold text-foreground">
+                    {item.title}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {item.description}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => handleDeleteAssignment(item._id)}
+                  className="text-muted-foreground hover:text-destructive"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          {/* Structured CMS Form Inputs */}
+          <form
+            onSubmit={handleSaveCmsForm}
+            className="space-y-6 lg:col-span-2"
+          >
+            {/* Header & Branding */}
+            <div className="space-y-4 rounded-3xl border border-border/80 bg-card/90 p-5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-extrabold text-foreground">
+                  Branding & Sidebar Labels
+                </h2>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setPortalCms(DEFAULT_STUDENT_PORTAL_CMS);
+                    showBanner(
+                      "success",
+                      "Defaults loaded. Click Save to apply.",
+                    );
+                  }}
+                  className="h-7 rounded-full text-[11px]"
+                >
+                  <RotateCcw className="mr-1 h-3 w-3" />
+                  <span>Reset Defaults</span>
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <Field
+                  label="Brand Title"
+                  value={portalCms.brandTitle}
+                  onChange={(v) => updateCmsTop("brandTitle", v)}
+                />
+                <Field
+                  label="Brand Accent"
+                  value={portalCms.brandAccent}
+                  onChange={(v) => updateCmsTop("brandAccent", v)}
+                />
+                <Field
+                  label="Brand Subtitle"
+                  value={portalCms.brandSubtitle}
+                  onChange={(v) => updateCmsTop("brandSubtitle", v)}
+                />
+                <Field
+                  label="Nav Section Title"
+                  value={portalCms.navSectionTitle}
+                  onChange={(v) => updateCmsTop("navSectionTitle", v)}
+                />
+                <Field
+                  label="Public Site Label"
+                  value={portalCms.publicSiteLabel}
+                  onChange={(v) => updateCmsTop("publicSiteLabel", v)}
+                />
+                <Field
+                  label="Catalog Button Label"
+                  value={portalCms.catalogButtonLabel}
+                  onChange={(v) => updateCmsTop("catalogButtonLabel", v)}
+                />
+              </div>
+
+              <Field
+                label="Header Subtitle"
+                value={portalCms.headerSubtitle}
+                onChange={(v) => updateCmsTop("headerSubtitle", v)}
+              />
+
+              <div className="space-y-2 border-t border-border/60 pt-3">
+                <p className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                  Sidebar Navigation Links
+                </p>
+                <div className="space-y-2">
+                  {portalCms.navItems.map((item, idx) => (
+                    <div
+                      key={item.href || idx}
+                      className="grid grid-cols-1 gap-2 rounded-2xl border border-border/60 bg-background/60 p-3 sm:grid-cols-3"
+                    >
+                      <Field
+                        label="Label"
+                        value={item.label}
+                        onChange={(v) => updateNavItem(idx, "label", v)}
+                      />
+                      <Field
+                        label="Route (href)"
+                        value={item.href}
+                        onChange={(v) => updateNavItem(idx, "href", v)}
+                      />
+                      <Field
+                        label="Icon Name"
+                        value={item.icon}
+                        onChange={(v) => updateNavItem(idx, "icon", v)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Dashboard Labels */}
+            <div className="space-y-4 rounded-3xl border border-border/80 bg-card/90 p-5 shadow-xs">
+              <h2 className="text-sm font-extrabold text-foreground">
+                Dashboard Overview Labels
+              </h2>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field
+                  label="Welcome Prefix"
+                  value={portalCms.dashboard.welcomePrefix}
+                  onChange={(v) =>
+                    updateCmsSection("dashboard", "welcomePrefix", v)
+                  }
+                />
+                <Field
+                  label="Department Prefix"
+                  value={portalCms.dashboard.departmentPrefix}
+                  onChange={(v) =>
+                    updateCmsSection("dashboard", "departmentPrefix", v)
+                  }
+                />
+                <Field
+                  label="Enrolled Badge"
+                  value={portalCms.dashboard.enrolledBadge}
+                  onChange={(v) =>
+                    updateCmsSection("dashboard", "enrolledBadge", v)
+                  }
+                />
+                <Field
+                  label="Curriculum Heading"
+                  value={portalCms.dashboard.curriculumHeading}
+                  onChange={(v) =>
+                    updateCmsSection("dashboard", "curriculumHeading", v)
+                  }
+                />
+              </div>
+              <Field
+                label="Enrollment Lock Notice"
+                value={portalCms.dashboard.lockNotice}
+                onChange={(v) => updateCmsSection("dashboard", "lockNotice", v)}
+              />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Field
+                  label="Programmes KPI"
+                  value={portalCms.dashboard.kpiLabels.programmes}
+                  onChange={(v) =>
+                    updateCmsDeep("dashboard", "kpiLabels", "programmes", v)
+                  }
+                />
+                <Field
+                  label="Assignments KPI"
+                  value={portalCms.dashboard.kpiLabels.assignments}
+                  onChange={(v) =>
+                    updateCmsDeep("dashboard", "kpiLabels", "assignments", v)
+                  }
+                />
+                <Field
+                  label="Notices KPI"
+                  value={portalCms.dashboard.kpiLabels.notices}
+                  onChange={(v) =>
+                    updateCmsDeep("dashboard", "kpiLabels", "notices", v)
+                  }
+                />
+                <Field
+                  label="Attendance KPI"
+                  value={portalCms.dashboard.kpiLabels.attendance}
+                  onChange={(v) =>
+                    updateCmsDeep("dashboard", "kpiLabels", "attendance", v)
+                  }
+                />
+              </div>
+            </div>
+
+            {/* Academics Labels */}
+            <div className="space-y-4 rounded-3xl border border-border/80 bg-card/90 p-5 shadow-xs">
+              <h2 className="text-sm font-extrabold text-foreground">
+                Attendance & Internal Grades Page
+              </h2>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <Field
+                  label="Badge"
+                  value={portalCms.academics.badge}
+                  onChange={(v) => updateCmsSection("academics", "badge", v)}
+                />
+                <Field
+                  label="Page Title"
+                  value={portalCms.academics.title}
+                  onChange={(v) => updateCmsSection("academics", "title", v)}
+                />
+                <Field
+                  label="Attendance Threshold (%)"
+                  type="number"
+                  value={portalCms.academics.attendanceThreshold}
+                  onChange={(v) =>
+                    updateCmsSection("academics", "attendanceThreshold", v)
+                  }
+                />
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <Field
+                  label="Attendance Tab"
+                  value={portalCms.academics.tabs.attendance}
+                  onChange={(v) =>
+                    updateCmsDeep("academics", "tabs", "attendance", v)
+                  }
+                />
+                <Field
+                  label="Practical Tab"
+                  value={portalCms.academics.tabs.practical}
+                  onChange={(v) =>
+                    updateCmsDeep("academics", "tabs", "practical", v)
+                  }
+                />
+                <Field
+                  label="Internal Tab"
+                  value={portalCms.academics.tabs.internal}
+                  onChange={(v) =>
+                    updateCmsDeep("academics", "tabs", "internal", v)
+                  }
+                />
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <Field
+                  label="Attendance Summary Label"
+                  value={portalCms.academics.summaryLabels.attendance}
+                  onChange={(v) =>
+                    updateCmsDeep("academics", "summaryLabels", "attendance", v)
+                  }
+                />
+                <Field
+                  label="Internal Summary Label"
+                  value={portalCms.academics.summaryLabels.internal}
+                  onChange={(v) =>
+                    updateCmsDeep("academics", "summaryLabels", "internal", v)
+                  }
+                />
+                <Field
+                  label="Credits Summary Label"
+                  value={portalCms.academics.summaryLabels.credits}
+                  onChange={(v) =>
+                    updateCmsDeep("academics", "summaryLabels", "credits", v)
+                  }
+                />
+                <Field
+                  label="Forwarded Badge"
+                  value={portalCms.academics.summaryLabels.forwardedBadge}
+                  onChange={(v) =>
+                    updateCmsDeep(
+                      "academics",
+                      "summaryLabels",
+                      "forwardedBadge",
+                      v,
+                    )
+                  }
+                />
+                <Field
+                  label="Eligible Label"
+                  value={portalCms.academics.summaryLabels.eligibleLabel}
+                  onChange={(v) =>
+                    updateCmsDeep(
+                      "academics",
+                      "summaryLabels",
+                      "eligibleLabel",
+                      v,
+                    )
+                  }
+                />
+                <Field
+                  label="Low Attendance Label"
+                  value={portalCms.academics.summaryLabels.lowAttendanceLabel}
+                  onChange={(v) =>
+                    updateCmsDeep(
+                      "academics",
+                      "summaryLabels",
+                      "lowAttendanceLabel",
+                      v,
+                    )
+                  }
+                />
+              </div>
+              <Field
+                label="Empty State Message"
+                value={portalCms.academics.emptyMessage}
+                onChange={(v) =>
+                  updateCmsSection("academics", "emptyMessage", v)
+                }
+              />
+            </div>
+
+            {/* Board Exams, Assignments & Announcements */}
+            <div className="space-y-4 rounded-3xl border border-border/80 bg-card/90 p-5 shadow-xs">
+              <h2 className="text-sm font-extrabold text-foreground">
+                Board Exams Page Labels
+              </h2>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Field
+                  label="Badge"
+                  value={portalCms.boardExams.badge}
+                  onChange={(v) => updateCmsSection("boardExams", "badge", v)}
+                />
+                <Field
+                  label="Title"
+                  value={portalCms.boardExams.title}
+                  onChange={(v) => updateCmsSection("boardExams", "title", v)}
+                />
+                <Field
+                  label="Published Label"
+                  value={portalCms.boardExams.publishedLabel}
+                  onChange={(v) =>
+                    updateCmsSection("boardExams", "publishedLabel", v)
+                  }
+                />
+                <Field
+                  label="Pending Label"
+                  value={portalCms.boardExams.pendingLabel}
+                  onChange={(v) =>
+                    updateCmsSection("boardExams", "pendingLabel", v)
+                  }
+                />
+              </div>
+              <Field
+                label="Subtitle Prefix"
+                value={portalCms.boardExams.subtitlePrefix}
+                onChange={(v) =>
+                  updateCmsSection("boardExams", "subtitlePrefix", v)
+                }
+              />
+              <Field
+                label="Empty Message"
+                value={portalCms.boardExams.emptyMessage}
+                onChange={(v) =>
+                  updateCmsSection("boardExams", "emptyMessage", v)
+                }
+              />
+            </div>
+
+            <div className="space-y-4 rounded-3xl border border-border/80 bg-card/90 p-5 shadow-xs">
+              <h2 className="text-sm font-extrabold text-foreground">
+                Assignments Page Labels
+              </h2>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <Field
+                  label="Page Title"
+                  value={portalCms.assignments.title}
+                  onChange={(v) => updateCmsSection("assignments", "title", v)}
+                />
+                <Field
+                  label="Submit Button"
+                  value={portalCms.assignments.submitLabel}
+                  onChange={(v) =>
+                    updateCmsSection("assignments", "submitLabel", v)
+                  }
+                />
+                <Field
+                  label="Resubmit Button"
+                  value={portalCms.assignments.resubmitLabel}
+                  onChange={(v) =>
+                    updateCmsSection("assignments", "resubmitLabel", v)
+                  }
+                />
+                <Field
+                  label="Unsubmit Button"
+                  value={portalCms.assignments.unsubmitLabel}
+                  onChange={(v) =>
+                    updateCmsSection("assignments", "unsubmitLabel", v)
+                  }
+                />
+                <Field
+                  label="Uploading Label"
+                  value={portalCms.assignments.uploadingLabel}
+                  onChange={(v) =>
+                    updateCmsSection("assignments", "uploadingLabel", v)
+                  }
+                />
+                <Field
+                  label="Empty Message Prefix"
+                  value={portalCms.assignments.emptyMessagePrefix}
+                  onChange={(v) =>
+                    updateCmsSection("assignments", "emptyMessagePrefix", v)
+                  }
+                />
+              </div>
+              <Field
+                label="Locked After Grading Notice"
+                multiline
+                value={portalCms.assignments.lockedNotice}
+                onChange={(v) =>
+                  updateCmsSection("assignments", "lockedNotice", v)
+                }
+              />
+            </div>
+
+            <div className="space-y-4 rounded-3xl border border-border/80 bg-card/90 p-5 shadow-xs">
+              <h2 className="text-sm font-extrabold text-foreground">
+                Announcements Page Labels
+              </h2>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field
+                  label="Badge"
+                  value={portalCms.announcements.badge}
+                  onChange={(v) =>
+                    updateCmsSection("announcements", "badge", v)
+                  }
+                />
+                <Field
+                  label="Page Title"
+                  value={portalCms.announcements.title}
+                  onChange={(v) =>
+                    updateCmsSection("announcements", "title", v)
+                  }
+                />
+                <Field
+                  label="Pinned Badge Label"
+                  value={portalCms.announcements.pinnedLabel}
+                  onChange={(v) =>
+                    updateCmsSection("announcements", "pinnedLabel", v)
+                  }
+                />
+                <Field
+                  label="Default CTA Label"
+                  value={portalCms.announcements.defaultCtaLabel}
+                  onChange={(v) =>
+                    updateCmsSection("announcements", "defaultCtaLabel", v)
+                  }
+                />
+              </div>
+              <Field
+                label="Subtitle Prefix"
+                value={portalCms.announcements.subtitlePrefix}
+                onChange={(v) =>
+                  updateCmsSection("announcements", "subtitlePrefix", v)
+                }
+              />
+              <Field
+                label="Empty Message"
+                value={portalCms.announcements.emptyMessage}
+                onChange={(v) =>
+                  updateCmsSection("announcements", "emptyMessage", v)
+                }
+              />
+            </div>
+
+            <Button
+              type="submit"
+              disabled={savingId === "cms-form"}
+              className="rounded-xl bg-emerald-500 px-6 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+            >
+              <Save className="mr-1.5 h-3.5 w-3.5" />
+              <span>
+                {savingId === "cms-form"
+                  ? "Saving..."
+                  : "Save Student Portal CMS"}
+              </span>
+            </Button>
+          </form>
+
+          {/* Synced CMS Courses Sidebar */}
+          <div className="space-y-3 self-start rounded-3xl border border-border/80 bg-card/90 p-5 shadow-xs">
+            <h2 className="text-sm font-extrabold text-foreground">
+              Synced CMS Courses ({courses.length})
+            </h2>
+            <div className="max-h-[560px] space-y-2.5 overflow-y-auto pr-1">
+              {courses.map((c, idx) => (
+                <div
+                  key={c.id || idx}
+                  className="rounded-2xl border border-border/70 bg-background/70 p-3.5"
+                >
+                  <p className="text-xs font-bold text-foreground">
+                    {c.title || c.name}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {c.department || c.school || c.faculty || "General"} •{" "}
+                    {c.level || "Programme"}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

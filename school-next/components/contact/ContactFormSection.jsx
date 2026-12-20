@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import {
   MapPin,
@@ -16,6 +17,7 @@ import {
   Check,
   AlertCircle,
 } from "lucide-react";
+import HeroTitleReveal from "@/components/shared/HeroTitleReveal";
 import { defaultContactData } from "@/lib/contactFallbackData";
 
 const iconMap = {
@@ -147,31 +149,45 @@ export default function ContactFormSection({
     "w-full rounded-xl border border-border/80 bg-background/85 px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/70 backdrop-blur-sm transition-all focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20";
 
   return (
-    <section className="relative z-10 mx-auto max-w-7xl px-4 pt-10 pb-12 sm:px-6 md:pt-14 lg:px-8">
+    <section className="relative z-10 mx-auto max-w-7xl  px-4 pt-10 pb-12 sm:px-6 md:pt-14 lg:px-8">
       <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-12 lg:gap-12">
         {/* ---------------- LEFT COLUMN (5 COLS): EDITORIAL INTRO & CONTACT CHANNELS ---------------- */}
         <div className="lg:col-span-5">
           {header.eyebrow && (
-            <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-card/80 px-3.5 py-1 text-xs font-semibold tracking-widest text-amber-600 uppercase shadow-xs backdrop-blur-md dark:text-amber-400">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+              className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-card/80 px-3.5 py-1 text-xs font-semibold tracking-widest text-amber-600 uppercase shadow-xs backdrop-blur-md dark:text-amber-400"
+            >
               <Orbit className="h-3.5 w-3.5 animate-[spin_14s_linear_infinite]" />
               <span>{header.eyebrow}</span>
-            </div>
+            </motion.div>
           )}
 
-          <h1 className="text-3xl leading-tight font-extrabold tracking-tight text-foreground sm:text-4xl md:text-5xl">
-            <span>{header.titlePrefix} </span>
-            <span className="bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 bg-clip-text text-transparent dark:from-amber-300 dark:via-amber-400 dark:to-orange-400">
-              {header.titleHighlight}
-            </span>
-          </h1>
+          <HeroTitleReveal
+            prefix={header.titlePrefix}
+            highlight={header.titleHighlight}
+            align="left"
+            className="text-3xl leading-tight font-extrabold tracking-tight text-foreground sm:text-4xl md:text-5xl"
+          />
 
           {header.subtitle && (
-            <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
+            <motion.p
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{
+                duration: 0.55,
+                delay: 0.36,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+              className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base"
+            >
               {header.subtitle}
-            </p>
+            </motion.p>
           )}
 
-          {/* Admin-Editable Contact Channels Stack */}
+          {/* Admin-Editable Contact Channels Stack — Staggered Slide Up From Bottom */}
           <div className="mt-8 space-y-3.5">
             {contactChannels.map((channel, idx) => {
               const IconComponent =
@@ -179,9 +195,17 @@ export default function ContactFormSection({
               const isCopied = copiedIdx === idx;
 
               return (
-                <div
+                <motion.div
                   key={channel.id || idx}
-                  className="group flex items-start gap-4 rounded-2xl border border-border/80 bg-card/85 p-4 shadow-xs backdrop-blur-md transition-all duration-300 hover:border-amber-500/50 hover:shadow-md"
+                  initial={{ opacity: 0, y: 28 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: 0.5,
+                    delay: 0.44 + idx * 0.08,
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                  whileHover={{ y: -3 }}
+                  className="group flex items-start gap-4 rounded-2xl border border-border/80 bg-card/85 p-4 shadow-xs backdrop-blur-md transition-colors duration-300 hover:border-amber-500/50 hover:shadow-md"
                 >
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-500/25 bg-amber-500/10 text-amber-600 transition-transform duration-300 group-hover:scale-105 dark:text-amber-400">
                     <IconComponent className="h-5 w-5" />
@@ -234,14 +258,23 @@ export default function ContactFormSection({
                       </p>
                     )}
                   </div>
-                </div>
+                </motion.div>
               );
             })}
           </div>
         </div>
 
-        {/* ---------------- RIGHT COLUMN (7 COLS): DYNAMIC ADMIN-EXTENSIBLE FORM ---------------- */}
-        <div className="relative lg:col-span-7">
+        {/* ---------------- RIGHT COLUMN (7 COLS): DYNAMIC ADMIN-EXTENSIBLE FORM — SLIDES IN FROM RIGHT ---------------- */}
+        <motion.div
+          initial={{ opacity: 0, x: 48 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{
+            duration: 0.65,
+            delay: 0.22,
+            ease: [0.22, 1, 0.36, 1],
+          }}
+          className="relative lg:col-span-7"
+        >
           {/* Warm Solar Corona Glow behind Form Card */}
           <div
             aria-hidden="true"
@@ -277,7 +310,7 @@ export default function ContactFormSection({
                           onClick={() => handleQuickTopicSelect(topic)}
                           className={`cursor-pointer rounded-full border px-3 py-1 text-[11px] font-medium transition-all ${
                             isSelected
-                              ? "border-amber-500 bg-amber-500 text-slate-950 font-semibold"
+                              ? "border-amber-500 bg-amber-500 font-semibold text-slate-950"
                               : "border-border/70 bg-background/70 text-muted-foreground hover:border-amber-500/40 hover:text-foreground"
                           }`}
                         >
@@ -290,7 +323,12 @@ export default function ContactFormSection({
             </div>
 
             {submittedRefId ? (
-              <div className="flex flex-col items-center justify-center rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-6 py-12 text-center">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                className="flex flex-col items-center justify-center rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-6 py-12 text-center"
+              >
                 <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
                   <CheckCircle2 className="h-8 w-8" />
                 </div>
@@ -315,7 +353,7 @@ export default function ContactFormSection({
                 >
                   {formConfig.resetLabel || "Send Another Inquiry"}
                 </Button>
-              </div>
+              </motion.div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-5">
                 {errorMsg && (
@@ -439,23 +477,29 @@ export default function ContactFormSection({
                 </div>
 
                 <div className="pt-2">
-                  <Button
-                    type="submit"
-                    disabled={submitting}
-                    className="h-11 w-full rounded-full bg-amber-500 px-8 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(245,158,11,0.35)] transition-all hover:bg-amber-400 sm:w-auto"
+                  <motion.div
+                    className="inline-block w-full sm:w-auto"
+                    whileHover={{ y: -2 }}
+                    whileTap={{ scale: 0.97 }}
                   >
-                    <span>
-                      {submitting
-                        ? "Dispatching..."
-                        : formConfig.submitLabel || "Send Message"}
-                    </span>
-                    <Send className="ml-2 h-4 w-4" />
-                  </Button>
+                    <Button
+                      type="submit"
+                      disabled={submitting}
+                      className="h-11 w-full rounded-full bg-amber-500 px-8 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(245,158,11,0.35)] transition-colors hover:bg-amber-400 sm:w-auto"
+                    >
+                      <span>
+                        {submitting
+                          ? "Dispatching..."
+                          : formConfig.submitLabel || "Send Message"}
+                      </span>
+                      <Send className="ml-2 h-4 w-4" />
+                    </Button>
+                  </motion.div>
                 </div>
               </form>
             )}
           </div>
-        </div>
+        </motion.div>
       </div>
     </section>
   );
