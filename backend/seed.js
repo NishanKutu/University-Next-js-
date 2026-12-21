@@ -72,17 +72,24 @@ async function seedDatabase() {
   ];
 
   for (const page of pagesToSeed) {
+    const existing = await PageContent.findOne({ slug: page.slug }).select("_id");
     await PageContent.findOneAndUpdate(
       { slug: page.slug },
       {
-        slug: page.slug,
-        title: page.title,
-        data: page.data,
-        updatedBy: "seed-script",
+        $setOnInsert: {
+          slug: page.slug,
+          title: page.title,
+          data: page.data,
+          updatedBy: "seed-script",
+        },
       },
       { upsert: true, new: true },
     );
-    console.log(`  ✔ Seeded /api/pages/${page.slug}`);
+    console.log(
+      existing
+        ? `  • Skipped existing /api/pages/${page.slug} (preserved CMS edits)`
+        : `  ✔ Seeded /api/pages/${page.slug}`,
+    );
   }
 
   // Seed Default Super Admin User

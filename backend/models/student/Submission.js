@@ -16,6 +16,7 @@ const submissionSchema = new mongoose.Schema(
     studentEmail: { type: String, required: true },
     registrationCode: { type: String, default: "" },
     pdfUrl: { type: String, required: true },
+    pdfPublicId: { type: String, default: "" },
     fileName: { type: String, required: true },
     notes: { type: String, default: "" },
     status: {

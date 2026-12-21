@@ -1,4 +1,5 @@
 import Inquiry from "../models/Inquiry.js";
+import { escapeRegex } from "../utils/regex.js";
 
 // POST /api/contact -> Public contact form submission
 export async function createInquiry(req, res, next) {
@@ -33,7 +34,15 @@ export async function createInquiry(req, res, next) {
 export async function listInquiries(req, res, next) {
   try {
     const { status } = req.query;
-    const filter = status && status !== "all" ? { status } : {};
+    const normalized = status ? String(status).trim().toLowerCase() : "";
+    const filter =
+      normalized && normalized !== "all"
+        ? {
+            status: {
+              $regex: new RegExp(`^${escapeRegex(normalized)}$`, "i"),
+            },
+          }
+        : {};
 
     const inquiries = await Inquiry.find(filter).sort({ createdAt: -1 });
 
@@ -47,13 +56,13 @@ export async function listInquiries(req, res, next) {
   }
 }
 
-// PATCH /api/contact/:id -> Update status ("new" | "reviewed" | "resolved") or admin notes
+// PATCH /api/contact/:id -> Update status ("new" | "reviewed" | "replied" | "resolved") or admin notes
 export async function updateInquiryStatus(req, res, next) {
   try {
     const { status, notes } = req.body || {};
     const update = {};
 
-    if (status) update.status = status;
+    if (status) update.status = String(status).trim().toLowerCase();
     if (typeof notes === "string") update.notes = notes;
 
     const updated = await Inquiry.findByIdAndUpdate(req.params.id, update, {

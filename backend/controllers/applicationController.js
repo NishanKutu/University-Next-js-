@@ -1,5 +1,6 @@
 import Application from "../models/Application.js";
 import AuditLog from "../models/AuditLog.js";
+import { escapeRegex } from "../utils/regex.js";
 
 // POST /api/applications -> Public admission & scholarship submission
 export async function submitApplication(req, res, next) {
@@ -96,7 +97,7 @@ export async function listApplications(req, res, next) {
     }
 
     if (search && search.trim()) {
-      const regex = new RegExp(search.trim(), "i");
+      const regex = new RegExp(escapeRegex(search.trim()), "i");
       filter.$or = [
         { applicantName: regex },
         { email: regex },

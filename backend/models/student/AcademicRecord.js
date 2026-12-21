@@ -8,9 +8,15 @@ const academicRecordSchema = new mongoose.Schema(
       required: true,
     },
     faculty: { type: String, required: true, trim: true },
+    // Backward-compatible CMS catalog fields
+    department: { type: String, trim: true, default: "" },
+    programme: { type: String, trim: true, default: "" },
     semester: { type: String, required: true, trim: true },
+    section: { type: String, trim: true, default: "" },
     courseCode: { type: String, required: true, trim: true },
     courseTitle: { type: String, required: true, trim: true },
+    subjectCode: { type: String, trim: true, default: "" },
+    subjectTitle: { type: String, trim: true, default: "" },
     credits: { type: Number, default: 3 },
 
     // Attendance
@@ -27,9 +33,10 @@ const academicRecordSchema = new mongoose.Schema(
 
     // Legacy / Optional Board Exam (external 50%)
     finalMarks: { type: Number, default: 0 }, // kept for backwards compatibility
-    boardMarks: { type: mongoose.Schema.Types.Mixed },
+    boardMarks: { type: mongoose.Schema.Types.Mixed, default: null },
     boardGrade: { type: String, default: "Pending" },
     boardGradePoint: { type: Number, default: 0 },
+    boardStatus: { type: String, default: "Pending", trim: true },
 
     // Overall calculated grade
     letterGrade: { type: String, default: "In Progress" },

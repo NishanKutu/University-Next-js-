@@ -5,13 +5,18 @@ import {
   getPageBySlug,
   upsertPageBySlug,
 } from "../controllers/pageController.js";
-import { protectAdmin } from "../middleware/authMiddleware.js";
+import { protect, authorizeRoles } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
 router.get("/", getAllPages);
 router.get("/seo/sitemap", getSeoSitemapFeed);
 router.get("/:slug", getPageBySlug);
-router.put("/:slug", protectAdmin, upsertPageBySlug);
+router.put(
+  "/:slug",
+  protect,
+  authorizeRoles("admin", "Super Admin"),
+  upsertPageBySlug,
+);
 
 export default router;

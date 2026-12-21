@@ -56,6 +56,10 @@ const siteSettingsSchema = new mongoose.Schema(
         href: { type: String, trim: true },
       },
     ],
+    academicSections: {
+      type: [String],
+      default: ["Section A", "Section B", "Section C", "Section D"],
+    },
     footerColumns: {
       type: mongoose.Schema.Types.Mixed,
       default: [],

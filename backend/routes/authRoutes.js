@@ -2,6 +2,7 @@ import express from "express";
 import {
   registerUser,
   loginUser,
+  logoutUser,
   getCurrentUser,
   listUsers,
   createUser,
@@ -10,24 +11,27 @@ import {
 } from "../controllers/authController.js";
 import {
   protectRoute,
-  protectAdmin,
-  requireRole,
+  protect,
+  authorizeRoles,
 } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
 router.post("/register", registerUser);
 router.post("/login", loginUser);
+router.post("/logout", logoutUser);
 router.get("/me", protectRoute, getCurrentUser);
+
+const adminOnly = [protect, authorizeRoles("admin", "Super Admin")];
 
 router
   .route("/users")
-  .get(protectAdmin, requireRole("admin"), listUsers)
-  .post(protectAdmin, requireRole("admin"), createUser);
+  .get(...adminOnly, listUsers)
+  .post(...adminOnly, createUser);
 
 router
   .route("/users/:id")
-  .patch(protectAdmin, requireRole("admin"), updateUser)
-  .delete(protectAdmin, requireRole("admin"), deleteUser);
+  .patch(...adminOnly, updateUser)
+  .delete(...adminOnly, deleteUser);
 
 export default router;

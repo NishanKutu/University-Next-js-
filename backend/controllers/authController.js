@@ -1,6 +1,31 @@
 import jwt from "jsonwebtoken";
 import User, { normalizePortalRole } from "../models/User.js";
 import AuditLog from "../models/AuditLog.js";
+import { getJwtSecret } from "../middleware/authMiddleware.js";
+import { escapeRegex } from "../utils/regex.js";
+
+const AUTH_COOKIE_NAME = "institutional_token";
+const AUTH_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+function getCookieOptions() {
+  return {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+  };
+}
+
+function setAuthCookie(res, token) {
+  res.cookie(AUTH_COOKIE_NAME, token, {
+    ...getCookieOptions(),
+    maxAge: AUTH_COOKIE_MAX_AGE_MS,
+  });
+}
+
+function clearAuthCookie(res) {
+  res.clearCookie(AUTH_COOKIE_NAME, getCookieOptions());
+}
 
 function resolveStoredRole(role) {
   const raw = String(role || "").trim();
@@ -19,7 +44,7 @@ function generateToken(user) {
       rawRole: resolveStoredRole(user.role),
       email: user.email,
     },
-    process.env.JWT_SECRET || "institutional_cms_dev_secret",
+    getJwtSecret(),
     { expiresIn: "7d" },
   );
 }
@@ -38,6 +63,7 @@ function formatUserPayload(user) {
     department: user.department || "",
     programme: user.programme || "",
     semester: user.semester || "Semester 1",
+    section: user.section || "",
     subRole:
       user.subRole ||
       user.programme ||
@@ -60,6 +86,7 @@ export async function registerUser(req, res, next) {
       department,
       programme,
       semester,
+      section,
       subRole,
       registrationCode,
     } = req.body || {};
@@ -90,6 +117,7 @@ export async function registerUser(req, res, next) {
     const cleanDept = String(department || "").trim();
     const cleanProgramme = String(programme || "").trim();
     const cleanSemester = String(semester || "Semester 1").trim();
+    const cleanSection = String(section || "").trim();
     const cleanRollNo = String(registrationCode || "").trim();
 
     if (!cleanDept) {
@@ -115,7 +143,9 @@ export async function registerUser(req, res, next) {
 
       const duplicateRoll = await User.findOne({
         role: "student",
-        registrationCode: { $regex: new RegExp(`^${cleanRollNo}$`, "i") },
+        registrationCode: {
+          $regex: new RegExp(`^${escapeRegex(cleanRollNo)}$`, "i"),
+        },
       });
       if (duplicateRoll) {
         return res.status(409).json({
@@ -142,6 +172,7 @@ export async function registerUser(req, res, next) {
       department: cleanDept,
       programme: cleanProgramme,
       semester: cleanSemester,
+      section: requestedRole === "student" ? cleanSection : "",
       subRole: String(subRole || cleanProgramme || cleanSemester).trim(),
       registrationCode: cleanRollNo,
       active: true,
@@ -157,11 +188,11 @@ export async function registerUser(req, res, next) {
     });
 
     const token = generateToken(created);
+    setAuthCookie(res, token);
 
     res.status(201).json({
       success: true,
       message: "Account created successfully",
-      token,
       user: formatUserPayload(created),
     });
   } catch (error) {
@@ -211,15 +242,24 @@ export async function loginUser(req, res, next) {
     await user.save();
 
     const token = generateToken(user);
+    setAuthCookie(res, token);
 
     res.json({
       success: true,
-      token,
       user: formatUserPayload(user),
     });
   } catch (error) {
     next(error);
   }
+}
+
+// POST /api/auth/logout
+export async function logoutUser(_req, res) {
+  clearAuthCookie(res);
+  res.json({
+    success: true,
+    message: "Signed out successfully",
+  });
 }
 
 // GET /api/auth/me
@@ -259,6 +299,7 @@ export async function createUser(req, res, next) {
       department,
       programme,
       semester,
+      section,
       subRole,
       registrationCode,
     } = req.body || {};
@@ -288,11 +329,14 @@ export async function createUser(req, res, next) {
     const cleanDept = String(department || "").trim();
     const cleanProgramme = String(programme || "").trim();
     const cleanSemester = String(semester || "Semester 1").trim();
+    const cleanSection = String(section || "").trim();
 
     if (targetRole === "student" && cleanRollNo) {
       const duplicateRoll = await User.findOne({
         role: "student",
-        registrationCode: { $regex: new RegExp(`^${cleanRollNo}$`, "i") },
+        registrationCode: {
+          $regex: new RegExp(`^${escapeRegex(cleanRollNo)}$`, "i"),
+        },
       });
       if (duplicateRoll) {
         return res.status(409).json({
@@ -319,6 +363,7 @@ export async function createUser(req, res, next) {
       department: cleanDept,
       programme: targetRole === "student" ? cleanProgramme : "",
       semester: targetRole === "student" ? cleanSemester : "",
+      section: targetRole === "student" ? cleanSection : "",
       subRole:
         String(subRole || "").trim() ||
         (targetRole === "student" && cleanProgramme
@@ -353,6 +398,7 @@ export async function updateUser(req, res, next) {
       department,
       programme,
       semester,
+      section,
       subRole,
       registrationCode,
       active,
@@ -364,6 +410,13 @@ export async function updateUser(req, res, next) {
       return res
         .status(404)
         .json({ success: false, message: "User not found" });
+    }
+
+    if (req.user && String(user._id) === String(req.user._id)) {
+      return res.status(400).json({
+        success: false,
+        message: "You cannot delete your own active account.",
+      });
     }
 
     const actorIsSuperAdmin =
@@ -402,7 +455,9 @@ export async function updateUser(req, res, next) {
         const duplicateRoll = await User.findOne({
           _id: { $ne: user._id },
           role: "student",
-          registrationCode: { $regex: new RegExp(`^${cleanCode}$`, "i") },
+          registrationCode: {
+            $regex: new RegExp(`^${escapeRegex(cleanCode)}$`, "i"),
+          },
         });
         if (duplicateRoll) {
           return res.status(409).json({
@@ -418,6 +473,7 @@ export async function updateUser(req, res, next) {
     if (typeof department === "string") user.department = department.trim();
     if (typeof programme === "string") user.programme = programme.trim();
     if (typeof semester === "string") user.semester = semester.trim();
+    if (typeof section === "string") user.section = section.trim();
 
     if (typeof subRole === "string") {
       user.subRole = subRole.trim();
@@ -459,6 +515,13 @@ export async function deleteUser(req, res, next) {
       return res
         .status(404)
         .json({ success: false, message: "User not found" });
+    }
+
+    if (req.user && String(user._id) === String(req.user._id)) {
+      return res.status(400).json({
+        success: false,
+        message: "You cannot delete your own active account.",
+      });
     }
 
     const actorIsSuperAdmin =

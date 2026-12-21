@@ -1,14 +1,38 @@
 import jwt from "jsonwebtoken";
 import User, { normalizePortalRole } from "../models/User.js";
 
+const DEV_FALLBACK_JWT_SECRET = "institutional_cms_dev_secret";
+let warnedMissingJwtSecret = false;
+
+export function getJwtSecret() {
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim()) {
+    return process.env.JWT_SECRET.trim();
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "FATAL: JWT_SECRET environment variable must be set in production.",
+    );
+  }
+  if (!warnedMissingJwtSecret) {
+    warnedMissingJwtSecret = true;
+    console.warn(
+      "[security] JWT_SECRET is not set in backend/.env. Using temporary development secret. Please set a strong JWT_SECRET in backend/.env.",
+    );
+  }
+  return DEV_FALLBACK_JWT_SECRET;
+}
+
 function extractToken(req) {
+  const cookieHeader = req.headers.cookie || "";
+  const match = cookieHeader.match(/(?:^|;\s*)institutional_token=([^;]+)/);
+  if (match) {
+    return decodeURIComponent(match[1]);
+  }
   const authHeader = req.headers.authorization || "";
   if (authHeader.startsWith("Bearer ")) {
     return authHeader.split(" ")[1];
   }
-  const cookieHeader = req.headers.cookie || "";
-  const match = cookieHeader.match(/(?:^|;\s*)institutional_token=([^;]+)/);
-  return match ? decodeURIComponent(match[1]) : null;
+  return null;
 }
 
 export async function protectRoute(req, res, next) {
@@ -20,10 +44,7 @@ export async function protectRoute(req, res, next) {
         .json({ success: false, message: "Not authorized: missing token" });
     }
 
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET || "institutional_cms_dev_secret",
-    );
+    const decoded = jwt.verify(token, getJwtSecret());
     const user = await User.findById(decoded.id || decoded._id);
 
     if (!user || !user.active) {
@@ -45,44 +66,6 @@ export async function protectRoute(req, res, next) {
 // Alias used by student/faculty portal routes
 export const protect = protectRoute;
 
-export async function protectAdmin(req, res, next) {
-  // Allow seamless local CMS editing until ENFORCE_ADMIN_AUTH=true is enabled
-  if (process.env.ENFORCE_ADMIN_AUTH !== "true") {
-    return next();
-  }
-  return protectRoute(req, res, () => {
-    if (req.portalRole !== "admin") {
-      return res
-        .status(403)
-        .json({ success: false, message: "Administrator access required" });
-    }
-    next();
-  });
-}
-
-export function requireRole(...allowedRoles) {
-  return (req, res, next) => {
-    if (process.env.ENFORCE_ADMIN_AUTH !== "true") {
-      return next();
-    }
-    if (!req.user) {
-      return res
-        .status(403)
-        .json({ success: false, message: "Insufficient role permissions" });
-    }
-    const normalizedAllowed = allowedRoles.map((r) => normalizePortalRole(r));
-    if (
-      !allowedRoles.includes(req.user.role) &&
-      !normalizedAllowed.includes(req.portalRole)
-    ) {
-      return res
-        .status(403)
-        .json({ success: false, message: "Insufficient role permissions" });
-    }
-    next();
-  };
-}
-
 // Always enforces role permissions on protected student/faculty/admin endpoints
 export function authorizeRoles(...allowedRoles) {
   return (req, res, next) => {
@@ -95,6 +78,17 @@ export function authorizeRoles(...allowedRoles) {
     const rawRole = String(req.user.role || "").trim();
     const portalRole = req.portalRole || normalizePortalRole(rawRole);
     const normalizedAllowed = allowedRoles.map((r) => normalizePortalRole(r));
+
+    const wantsSuperAdminOnly =
+      allowedRoles.some(
+        (r) => String(r || "").trim().toLowerCase() === "super admin",
+      ) &&
+      !allowedRoles.some((r) => String(r || "").trim().toLowerCase() === "admin");
+    if (wantsSuperAdminOnly && rawRole !== "Super Admin") {
+      return res
+        .status(403)
+        .json({ success: false, message: "Super Admin access required" });
+    }
 
     if (
       !allowedRoles.includes(rawRole) &&

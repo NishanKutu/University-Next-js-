@@ -9,17 +9,10 @@ const inquirySchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: [
-        "new",
-        "reviewed",
-        "resolved",
-        "replied",
-        "New",
-        "Reviewed",
-        "Resolved",
-        "Replied",
-      ],
-      default: "New",
+      enum: ["new", "reviewed", "resolved", "replied"],
+      default: "new",
+      lowercase: true,
+      trim: true,
     },
     sourcePage: {
       type: String,

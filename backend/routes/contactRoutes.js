@@ -5,16 +5,18 @@ import {
   updateInquiryStatus,
   deleteInquiry,
 } from "../controllers/contactController.js";
-import { protectAdmin } from "../middleware/authMiddleware.js";
+import { protect, authorizeRoles } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
-router.route("/").get(protectAdmin, listInquiries).post(createInquiry);
+const adminOnly = [protect, authorizeRoles("admin", "Super Admin")];
+
+router.route("/").get(...adminOnly, listInquiries).post(createInquiry);
 
 router
   .route("/:id")
-  .patch(protectAdmin, updateInquiryStatus)
-  .put(protectAdmin, updateInquiryStatus)
-  .delete(protectAdmin, deleteInquiry);
+  .patch(...adminOnly, updateInquiryStatus)
+  .put(...adminOnly, updateInquiryStatus)
+  .delete(...adminOnly, deleteInquiry);
 
 export default router;

@@ -1,9 +1,22 @@
 import User from "../../models/User.js";
 import PageContent from "../../models/PageContent.js";
+import SiteSettings from "../../models/SiteSettings.js";
 import Assignment from "../../models/student/Assignment.js";
 import Submission from "../../models/student/Submission.js";
 import Announcement from "../../models/student/Announcement.js";
 import AcademicRecord from "../../models/student/AcademicRecord.js";
+import {
+  calculateInternalSplit,
+  calculateGradeFromPercentage,
+} from "../../utils/gradeCalc.js";
+import {
+  matchesScope,
+  getCoursesCatalog,
+  getAcademicRoster,
+  findProgramme,
+  resolveSubject as resolveCatalogSubject,
+  buildCascadeCatalog,
+} from "../../utils/academicCatalog.js";
 
 const DEFAULT_FACULTY_PORTAL_CMS = {
   portalTitlePrefix: "Faculty Portal —",
@@ -49,132 +62,6 @@ const DEFAULT_FACULTY_PORTAL_CMS = {
   },
 };
 
-function matchesScope(targetVal = "All", scopedVal = "") {
-  const target = String(targetVal || "All")
-    .trim()
-    .toLowerCase();
-  if (!target || target === "all" || target === "general") return true;
-  const current = String(scopedVal || "")
-    .trim()
-    .toLowerCase();
-  if (!current) return true;
-  return current.includes(target) || target.includes(current);
-}
-
-// Reuse exact CMS catalog extraction from studentPortalController.js
-async function getCmsCatalog() {
-  const coursesPage = await PageContent.findOne({ slug: "courses" });
-  const rawData = coursesPage?.data || {};
-
-  const rawList = Array.isArray(rawData.courses)
-    ? rawData.courses
-    : Array.isArray(rawData.programmes)
-      ? rawData.programmes
-      : [];
-
-  const publishedCourses = rawList.filter((c) => c && c.enabled !== false);
-
-  const departments = Array.from(
-    new Set(
-      publishedCourses
-        .map((c) =>
-          String(c?.department || c?.school || c?.faculty || "").trim(),
-        )
-        .filter(Boolean),
-    ),
-  );
-
-  return { rawCourses: publishedCourses, departments };
-}
-
-function normalizeModuleEntry(m) {
-  if (typeof m === "string") {
-    return { title: m.trim(), credits: null };
-  }
-  const title = String(m?.title || m?.name || "").trim();
-  const parsedCredits = Number(m?.credits);
-  const credits =
-    Number.isFinite(parsedCredits) && parsedCredits > 0 ? parsedCredits : null;
-  return { title, credits };
-}
-
-function extractProgrammeModules(course) {
-  if (!course || typeof course !== "object") return [];
-
-  const groups = Array.isArray(course.semesters)
-    ? course.semesters
-    : Array.isArray(course.curriculum)
-      ? course.curriculum
-      : Array.isArray(course.years)
-        ? course.years
-        : [];
-
-  if (groups.length > 0) {
-    return groups.map((grp, idx) => {
-      const groupTitle =
-        grp.year ||
-        grp.yearLabel ||
-        grp.semesterLabel ||
-        grp.title ||
-        grp.name ||
-        `Year ${idx + 1}`;
-
-      // New Year -> Terms -> Modules structure
-      if (Array.isArray(grp.terms) && grp.terms.length > 0) {
-        const terms = grp.terms.map((term, tIdx) => {
-          const modules = Array.isArray(term?.modules)
-            ? term.modules.map(normalizeModuleEntry).filter((m) => m.title)
-            : [];
-          return {
-            semester: term?.semester || `Term ${tIdx + 1}`,
-            modules,
-            totalCredits: modules.reduce((sum, m) => sum + (m.credits || 0), 0),
-          };
-        });
-
-        const modules = terms.flatMap((t) => t.modules);
-        return {
-          groupTitle,
-          terms,
-          modules,
-          items: modules.map((m) => m.title),
-          totalCredits: terms.reduce((sum, t) => sum + t.totalCredits, 0),
-        };
-      }
-
-      // Legacy flat modules array
-      const modules = Array.isArray(grp.modules)
-        ? grp.modules.map(normalizeModuleEntry).filter((m) => m.title)
-        : [];
-
-      return {
-        groupTitle,
-        terms: [],
-        modules,
-        items: modules.map((m) => m.title),
-        totalCredits: modules.reduce((sum, m) => sum + (m.credits || 0), 0),
-      };
-    });
-  }
-
-  if (Array.isArray(course.modules) && course.modules.length > 0) {
-    const modules = course.modules
-      .map(normalizeModuleEntry)
-      .filter((m) => m.title);
-    return [
-      {
-        groupTitle: "Core Modules",
-        terms: [],
-        modules,
-        items: modules.map((m) => m.title),
-        totalCredits: modules.reduce((sum, m) => sum + (m.credits || 0), 0),
-      },
-    ];
-  }
-
-  return [];
-}
-
 function isAdminUser(user) {
   const role = String(user?.role || "")
     .trim()
@@ -182,57 +69,11 @@ function isAdminUser(user) {
   return role === "super admin" || role === "admin";
 }
 
-function calculateInternalSplit({
-  hasPractical = false,
-  internalMarks = 0,
-  practicalMarks = 0,
-}) {
-  const rawInternal = Math.max(0, Math.min(100, Number(internalMarks) || 0));
-  const rawPractical = hasPractical
-    ? Math.max(0, Math.min(100, Number(practicalMarks) || 0))
-    : 0;
-
-  const internalScaled = hasPractical
-    ? Number(((rawInternal / 100) * 25).toFixed(2))
-    : Number(((rawInternal / 100) * 50).toFixed(2));
-
-  const practicalScaled = hasPractical
-    ? Number(((rawPractical / 100) * 25).toFixed(2))
-    : 0;
-
-  const totalInternalMarks = Number(
-    Math.min(50, internalScaled + practicalScaled).toFixed(2),
-  );
-
-  return {
-    internalMarks: rawInternal,
-    practicalMarks: rawPractical,
-    internalScaled,
-    practicalScaled,
-    totalInternalMarks,
-  };
-}
-
-function calculateGradeFromPercentage(pct) {
-  if (pct >= 90) return { letterGrade: "A+", gradePoint: 4.0 };
-  if (pct >= 85) return { letterGrade: "A", gradePoint: 3.7 };
-  if (pct >= 80) return { letterGrade: "A-", gradePoint: 3.5 };
-  if (pct >= 75) return { letterGrade: "B+", gradePoint: 3.3 };
-  if (pct >= 70) return { letterGrade: "B", gradePoint: 3.0 };
-  if (pct >= 65) return { letterGrade: "B-", gradePoint: 2.7 };
-  if (pct >= 60) return { letterGrade: "C+", gradePoint: 2.3 };
-  if (pct >= 55) return { letterGrade: "C", gradePoint: 2.0 };
-  if (pct >= 50) return { letterGrade: "C-", gradePoint: 1.7 };
-  if (pct >= 45) return { letterGrade: "D+", gradePoint: 1.3 };
-  if (pct >= 40) return { letterGrade: "D", gradePoint: 1.0 };
-  return { letterGrade: "F", gradePoint: 0.0 };
-}
-
 // GET /api/faculty/overview
 export async function getFacultyOverview(req, res, next) {
   try {
     const user = req.user;
-    const { rawCourses, departments } = await getCmsCatalog();
+    const { courses: catalogCourses, departments } = await getCoursesCatalog();
     const admin = isAdminUser(user);
 
     // Atomically seed Faculty Portal CMS doc if not created yet
@@ -255,17 +96,15 @@ export async function getFacultyOverview(req, res, next) {
 
     // Filter CMS courses for this faculty's department (Admins see all)
     const departmentCourses = admin
-      ? rawCourses
-      : rawCourses.filter((c) =>
-          matchesScope(c?.department || c?.school || c?.faculty, department),
-        );
+      ? catalogCourses
+      : catalogCourses.filter((c) => matchesScope(c.department, department));
     const visibleCourses =
-      departmentCourses.length > 0 ? departmentCourses : rawCourses;
+      departmentCourses.length > 0 ? departmentCourses : catalogCourses;
 
     // Students in this department
     const allStudents = await User.find({ role: "student", active: true })
       .select(
-        "name email department programme semester registrationCode createdAt",
+        "name email department programme semester section registrationCode createdAt",
       )
       .sort({ semester: 1, name: 1 });
 
@@ -324,9 +163,19 @@ export async function getFacultyOverview(req, res, next) {
       (s) => s.status !== "Graded",
     ).length;
 
+    const siteSettings = await SiteSettings.findOne({ key: "global" }).select(
+      "academicSections",
+    );
+    const availableSections =
+      Array.isArray(siteSettings?.academicSections) &&
+      siteSettings.academicSections.length > 0
+        ? siteSettings.academicSections
+        : ["Section A", "Section B", "Section C", "Section D"];
+
     res.json({
       success: true,
       portalCms,
+      availableSections,
       profile: {
         id: user._id,
         name: user.name,
@@ -344,10 +193,10 @@ export async function getFacultyOverview(req, res, next) {
         announcementCount: scopedAnnouncements.length,
       },
       availableDepartments: departments,
-      departmentCourses: visibleCourses.map((c) => ({
-        ...c,
-        extractedCurriculum: extractProgrammeModules(c),
-      })),
+      departmentCourses: visibleCourses,
+      // Alias used by the faculty portal dropdowns (kept backward compatible)
+      courses: visibleCourses,
+      catalog: buildCascadeCatalog(visibleCourses),
       students: scopedStudents,
       assignments: assignmentsWithSubmissions,
       announcements: scopedAnnouncements,
@@ -366,6 +215,9 @@ export async function createFacultyAssignment(req, res, next) {
       description,
       courseCode,
       courseTitle,
+      programme,
+      subjectCode,
+      section,
       faculty,
       semester,
       dueDate,
@@ -390,6 +242,10 @@ export async function createFacultyAssignment(req, res, next) {
       description: String(description || "").trim(),
       courseCode: String(courseCode).trim().toUpperCase(),
       courseTitle: String(courseTitle).trim(),
+      department: assignedFaculty,
+      programme: String(programme || "").trim(),
+      subjectCode: String(subjectCode || "").trim().toUpperCase(),
+      section: String(section || "").trim(),
       faculty: assignedFaculty,
       semester: String(semester).trim(),
       dueDate: new Date(dueDate),
@@ -434,6 +290,9 @@ export async function updateFacultyAssignment(req, res, next) {
       description,
       courseCode,
       courseTitle,
+      programme,
+      subjectCode,
+      section,
       semester,
       dueDate,
       maxMarks,
@@ -447,6 +306,11 @@ export async function updateFacultyAssignment(req, res, next) {
       assignment.courseCode = String(courseCode).trim().toUpperCase();
     if (courseTitle !== undefined)
       assignment.courseTitle = String(courseTitle).trim();
+    if (programme !== undefined)
+      assignment.programme = String(programme).trim();
+    if (subjectCode !== undefined)
+      assignment.subjectCode = String(subjectCode).trim().toUpperCase();
+    if (section !== undefined) assignment.section = String(section).trim();
     if (semester !== undefined) assignment.semester = String(semester).trim();
     if (dueDate) assignment.dueDate = new Date(dueDate);
     if (maxMarks !== undefined)
@@ -519,6 +383,16 @@ export async function gradeStudentSubmission(req, res, next) {
     }
 
     const assignment = await Assignment.findById(submission.assignmentId);
+    if (
+      assignment &&
+      !isAdminUser(req.user) &&
+      !matchesScope(assignment.faculty, req.user.department)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You can only grade submissions in your own department.",
+      });
+    }
     if (assignment && numericMarks > assignment.maxMarks) {
       return res.status(400).json({
         success: false,
@@ -549,7 +423,9 @@ export async function createFacultyAnnouncement(req, res, next) {
       summary,
       category,
       targetFaculty,
+      targetProgramme,
       targetSemester,
+      targetSection,
       deadlineDate,
       ctaLabel,
       ctaLink,
@@ -565,14 +441,16 @@ export async function createFacultyAnnouncement(req, res, next) {
 
     const resolvedFaculty = isAdminUser(req.user)
       ? String(targetFaculty || "All").trim()
-      : String(targetFaculty || req.user.department || "All").trim();
+      : String(req.user.department || "All").trim();
 
     const announcement = await Announcement.create({
       title: String(title).trim(),
       summary: String(summary).trim(),
       category: category || "Academic Notice",
       targetFaculty: resolvedFaculty,
+      targetProgramme: String(targetProgramme || "All").trim(),
       targetSemester: String(targetSemester || "All").trim(),
+      targetSection: String(targetSection || "All").trim(),
       deadlineDate: deadlineDate ? new Date(deadlineDate) : null,
       ctaLabel: String(ctaLabel || "").trim(),
       ctaLink: String(ctaLink || "").trim(),
@@ -600,12 +478,24 @@ export async function updateFacultyAnnouncement(req, res, next) {
         .json({ success: false, message: "Announcement not found." });
     }
 
+    if (
+      !isAdminUser(req.user) &&
+      !matchesScope(announcement.targetFaculty, req.user.department)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You can only edit announcements in your own department.",
+      });
+    }
+
     const {
       title,
       summary,
       category,
       targetFaculty,
+      targetProgramme,
       targetSemester,
+      targetSection,
       deadlineDate,
       ctaLabel,
       ctaLink,
@@ -615,10 +505,14 @@ export async function updateFacultyAnnouncement(req, res, next) {
     if (title !== undefined) announcement.title = String(title).trim();
     if (summary !== undefined) announcement.summary = String(summary).trim();
     if (category !== undefined) announcement.category = category;
-    if (targetFaculty !== undefined)
+    if (targetFaculty !== undefined && isAdminUser(req.user))
       announcement.targetFaculty = String(targetFaculty).trim();
+    if (targetProgramme !== undefined)
+      announcement.targetProgramme = String(targetProgramme).trim();
     if (targetSemester !== undefined)
       announcement.targetSemester = String(targetSemester).trim();
+    if (targetSection !== undefined)
+      announcement.targetSection = String(targetSection).trim();
     if (deadlineDate !== undefined) {
       announcement.deadlineDate = deadlineDate ? new Date(deadlineDate) : null;
     }
@@ -641,93 +535,240 @@ export async function updateFacultyAnnouncement(req, res, next) {
 // DELETE /api/faculty/announcements/:id
 export async function deleteFacultyAnnouncement(req, res, next) {
   try {
-    const deleted = await Announcement.findByIdAndDelete(req.params.id);
-    if (!deleted) {
+    const announcement = await Announcement.findById(req.params.id);
+    if (!announcement) {
       return res
         .status(404)
         .json({ success: false, message: "Announcement not found." });
     }
+    if (
+      !isAdminUser(req.user) &&
+      !matchesScope(announcement.targetFaculty, req.user.department)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You can only delete announcements in your own department.",
+      });
+    }
+    await Announcement.deleteOne({ _id: announcement._id });
     res.json({ success: true, message: "Announcement deleted." });
   } catch (error) {
     next(error);
   }
 }
 
-// POST /api/faculty/academics -> Faculty saves Attendance + Internal + Practical (50% capped) ONLY
-export async function upsertAcademicRecord(req, res, next) {
+// GET /api/faculty/catalog -> CMS cascade tree (Department -> Programme -> Semester -> Subject)
+export async function getFacultyCatalog(req, res, next) {
   try {
-    const {
-      studentId,
-      semester,
-      courseCode,
-      courseTitle,
-      credits,
-      attendedClasses,
-      totalClasses,
-      hasPractical,
-      internalMarks,
-      practicalMarks,
-    } = req.body || {};
+    const { courses } = await getCoursesCatalog();
+    const admin = isAdminUser(req.user);
+    const department = String(req.user.department || "").trim();
 
-    if (!studentId || !semester || !courseCode || !courseTitle) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "Student, semester, course code, and course title are required.",
-      });
-    }
-
-    const student = await User.findById(studentId);
-    if (!student || student.role !== "student") {
-      return res
-        .status(404)
-        .json({ success: false, message: "Student record not found." });
-    }
-
-    const safeTotalClasses = Math.max(0, Number(totalClasses) || 0);
-    const safeAttendedClasses = Math.max(
-      0,
-      Math.min(safeTotalClasses, Number(attendedClasses) || 0),
-    );
-
-    const split = calculateInternalSplit({
-      hasPractical: Boolean(hasPractical),
-      internalMarks,
-      practicalMarks,
-    });
-
-    // Internal grade is out of 50 -> multiply by 2 for 100% scale
-    const internalPct = (split.totalInternalMarks / 50) * 100;
-    const { letterGrade, gradePoint } =
-      calculateGradeFromPercentage(internalPct);
-
-    const record = await AcademicRecord.findOneAndUpdate(
-      {
-        studentId: student._id,
-        semester: String(semester).trim(),
-        courseCode: String(courseCode).trim().toUpperCase(),
-      },
-      {
-        studentId: student._id,
-        faculty: student.department || req.user.department || "General",
-        semester: String(semester).trim(),
-        courseCode: String(courseCode).trim().toUpperCase(),
-        courseTitle: String(courseTitle).trim(),
-        credits: Number(credits) || 3,
-        attendedClasses: safeAttendedClasses,
-        totalClasses: safeTotalClasses,
-        hasPractical: Boolean(hasPractical),
-        ...split,
-        letterGrade,
-        gradePoint,
-      },
-      { new: true, upsert: true, setDefaultsOnInsert: true },
-    );
+    const visible = admin
+      ? courses
+      : courses.filter((c) => matchesScope(c.department, department));
 
     res.json({
       success: true,
-      message: "Student attendance & internal marks (50%) saved.",
-      data: record,
+      catalog: buildCascadeCatalog(visible.length > 0 ? visible : courses),
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// GET /api/faculty/roster?department=&programme=&semester=&section=&subjectCode=
+export async function getFacultyRoster(req, res, next) {
+  try {
+    const admin = isAdminUser(req.user);
+    const requestedDepartment = String(req.query.department || "").trim();
+    const department = admin
+      ? requestedDepartment
+      : String(req.user.department || requestedDepartment).trim();
+
+    const roster = await getAcademicRoster({
+      department,
+      programme: String(req.query.programme || "").trim(),
+      semester: String(req.query.semester || "").trim(),
+      section: String(req.query.section || "").trim(),
+      subjectCode: String(req.query.subjectCode || "").trim().toUpperCase(),
+    });
+
+    res.json({
+      success: true,
+      filters: {
+        department,
+        programme: roster.programme,
+        semester: roster.semester,
+        section: roster.section,
+        subjectCode: roster.subjectCode,
+      },
+      catalogue: roster.catalog,
+      programme: roster.matchedCourse
+        ? {
+            id: roster.matchedCourse.id,
+            code: roster.matchedCourse.code,
+            title: roster.matchedCourse.title,
+            department: roster.matchedCourse.department,
+          }
+        : null,
+      subjects: roster.subjectList,
+      sections: roster.sections,
+      students: roster.students,
+      academicRecords: roster.academicRecords,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// POST /api/faculty/academics/bulk -> Save attendance & internal marks for a filtered roster.
+// Subjects are accepted ONLY from the CMS course syllabus.
+export async function bulkUpsertAcademicRecords(req, res, next) {
+  try {
+    const {
+      department,
+      programme,
+      semester,
+      section,
+      subjectCode,
+      subjectTitle,
+      credits,
+      records,
+    } = req.body || {};
+
+    if (!programme || !semester) {
+      return res.status(400).json({
+        success: false,
+        message: "Programme and semester are required.",
+      });
+    }
+
+    if (!Array.isArray(records) || records.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "At least one student record is required.",
+      });
+    }
+
+    const { courses } = await getCoursesCatalog();
+    const admin = isAdminUser(req.user);
+    const course = findProgramme(courses, { department, programme });
+
+    if (!course) {
+      return res.status(400).json({
+        success: false,
+        message: "Select a programme from the CMS course catalog.",
+      });
+    }
+
+    if (!admin && !matchesScope(course.department, req.user.department)) {
+      return res.status(403).json({
+        success: false,
+        message: "You can only manage courses in your own department.",
+      });
+    }
+
+    const subject = resolveCatalogSubject(course, {
+      semester,
+      subjectCode,
+      subjectTitle,
+    });
+
+    if (!subject) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Subject must be selected from the CMS syllabus for this programme and semester.",
+      });
+    }
+
+    const cleanSemester = String(semester).trim();
+    const resolvedDepartment = String(
+      course.department || department || req.user.department || "",
+    ).trim();
+    const savedRecords = [];
+    const skipped = [];
+
+    for (const entry of records) {
+      const studentId = entry?.studentId;
+      const student = studentId ? await User.findById(studentId) : null;
+
+      if (!student || student.role !== "student") {
+        skipped.push({ studentId: String(studentId || ""), reason: "Student not found." });
+        continue;
+      }
+
+      if (
+        !admin &&
+        student.department &&
+        !matchesScope(student.department, req.user.department)
+      ) {
+        skipped.push({
+          studentId: String(student._id),
+          reason: "Student is outside your department.",
+        });
+        continue;
+      }
+
+      const safeTotalClasses = Math.max(0, Number(entry.totalClasses) || 0);
+      const safeAttendedClasses = Math.max(
+        0,
+        Math.min(safeTotalClasses, Number(entry.attendedClasses) || 0),
+      );
+
+      const split = calculateInternalSplit({
+        hasPractical: Boolean(entry.hasPractical),
+        internalMarks: entry.internalMarks,
+        practicalMarks: entry.practicalMarks,
+      });
+
+      const internalPct = (split.totalInternalMarks / 50) * 100;
+      const { letterGrade, gradePoint } =
+        calculateGradeFromPercentage(internalPct);
+
+      const resolvedSection = String(
+        entry.section || section || student.section || "",
+      ).trim();
+
+      const record = await AcademicRecord.findOneAndUpdate(
+        {
+          studentId: student._id,
+          semester: cleanSemester,
+          courseCode: subject.code,
+        },
+        {
+          studentId: student._id,
+          faculty: resolvedDepartment || "General",
+          department: resolvedDepartment,
+          programme: course.title,
+          semester: cleanSemester,
+          section: resolvedSection,
+          courseCode: subject.code,
+          courseTitle: subject.title,
+          subjectCode: subject.code,
+          subjectTitle: subject.title,
+          credits: Number(credits ?? subject.credits) || 3,
+          attendedClasses: safeAttendedClasses,
+          totalClasses: safeTotalClasses,
+          hasPractical: Boolean(entry.hasPractical),
+          ...split,
+          letterGrade,
+          gradePoint,
+        },
+        { new: true, upsert: true, setDefaultsOnInsert: true },
+      );
+
+      savedRecords.push(record);
+    }
+
+    res.json({
+      success: true,
+      message: `Attendance & internal marks saved for ${savedRecords.length} student(s).`,
+      programme: { code: course.code, title: course.title },
+      subject,
+      data: savedRecords,
+      skipped,
     });
   } catch (error) {
     next(error);

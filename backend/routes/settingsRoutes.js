@@ -3,13 +3,13 @@ import {
   getSiteSettings,
   updateSiteSettings,
 } from "../controllers/settingsController.js";
-import { protectAdmin, requireRole } from "../middleware/authMiddleware.js";
+import { protect, authorizeRoles } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
 router
   .route("/")
   .get(getSiteSettings)
-  .put(protectAdmin, requireRole("Super Admin"), updateSiteSettings);
+  .put(protect, authorizeRoles("Super Admin"), updateSiteSettings);
 
 export default router;

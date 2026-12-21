@@ -4,6 +4,16 @@ import Assignment from "../../models/student/Assignment.js";
 import Submission from "../../models/student/Submission.js";
 import Announcement from "../../models/student/Announcement.js";
 import AcademicRecord from "../../models/student/AcademicRecord.js";
+import {
+  calculateInternalSplit,
+  calculateGradeFromPercentage,
+  normalizeBoardMarks,
+} from "../../utils/gradeCalc.js";
+import {
+  getCoursesCatalog,
+  getAcademicSections,
+  buildCascadeCatalog,
+} from "../../utils/academicCatalog.js";
 
 // GET /api/admin/student-portal/overview
 export async function getAdminStudentPortalOverview(req, res, next) {
@@ -24,7 +34,7 @@ export async function getAdminStudentPortalOverview(req, res, next) {
       AcademicRecord.find({})
         .populate(
           "studentId",
-          "name email department programme semester registrationCode",
+          "name email department programme semester section registrationCode",
         )
         .sort({ semester: 1, courseCode: 1 }),
     ]);
@@ -35,11 +45,16 @@ export async function getAdminStudentPortalOverview(req, res, next) {
         ? coursesDoc.data.programmes
         : [];
 
+    const { courses: catalogCourses } = await getCoursesCatalog();
+    const availableSections = await getAcademicSections();
+
     res.json({
       success: true,
       portalCms: portalCmsDoc?.data || {},
       students,
       courses: rawCourses,
+      catalog: buildCascadeCatalog(catalogCourses),
+      availableSections,
       assignments,
       announcements,
       academicRecords: records,
@@ -84,24 +99,45 @@ export async function updateStudentPortalCms(req, res, next) {
 // PUT /api/admin/student-portal/board-exams/:recordId
 export async function publishBoardExamResult(req, res, next) {
   try {
-    const { boardMarks, boardGrade, boardStatus } = req.body || {};
+    const {
+      boardMarks,
+      boardGrade,
+      boardStatus,
+      department,
+      programme,
+      subjectCode,
+      subjectTitle,
+      section,
+    } = req.body || {};
+    const normalizedMarks = normalizeBoardMarks(boardMarks);
+    const cleanGrade = String(boardGrade || "Pending").trim();
+    const derivedStatus =
+      normalizedMarks !== null || cleanGrade !== "Pending"
+        ? "Published"
+        : "Pending";
+
+    const setFields = {
+      boardMarks: normalizedMarks,
+      boardGrade: cleanGrade,
+      boardStatus: String(boardStatus || derivedStatus).trim(),
+    };
+    if (department !== undefined) setFields.department = String(department).trim();
+    if (programme !== undefined) setFields.programme = String(programme).trim();
+    if (subjectCode !== undefined) {
+      setFields.subjectCode = String(subjectCode).trim().toUpperCase();
+    }
+    if (subjectTitle !== undefined) {
+      setFields.subjectTitle = String(subjectTitle).trim();
+    }
+    if (section !== undefined) setFields.section = String(section).trim();
 
     const updated = await AcademicRecord.findByIdAndUpdate(
       req.params.recordId,
-      {
-        $set: {
-          boardMarks:
-            boardMarks === "" || boardMarks === undefined
-              ? null
-              : Number(boardMarks),
-          boardGrade: String(boardGrade || "Pending").trim(),
-          boardStatus: String(boardStatus || "Published").trim(),
-        },
-      },
+      { $set: setFields },
       { new: true },
     ).populate(
       "studentId",
-      "name email department programme semester registrationCode",
+      "name email department programme semester section registrationCode",
     );
 
     if (!updated) {
@@ -131,49 +167,69 @@ export async function updateAcademicRecord(req, res, next) {
       hasPractical,
       letterGrade,
       credits,
+      section,
     } = req.body || {};
 
-    const updated = await AcademicRecord.findByIdAndUpdate(
-      req.params.recordId,
-      {
-        $set: {
-          ...(attendedClasses !== undefined
-            ? { attendedClasses: Number(attendedClasses) }
-            : {}),
-          ...(totalClasses !== undefined
-            ? { totalClasses: Number(totalClasses) }
-            : {}),
-          ...(internalMarks !== undefined
-            ? { internalMarks: Number(internalMarks) }
-            : {}),
-          ...(practicalMarks !== undefined
-            ? { practicalMarks: Number(practicalMarks) }
-            : {}),
-          ...(hasPractical !== undefined
-            ? { hasPractical: Boolean(hasPractical) }
-            : {}),
-          ...(letterGrade !== undefined
-            ? { letterGrade: String(letterGrade).trim() }
-            : {}),
-          ...(credits !== undefined ? { credits: Number(credits) } : {}),
-        },
-      },
-      { new: true },
-    ).populate(
-      "studentId",
-      "name email department programme semester registrationCode",
-    );
-
-    if (!updated) {
+    const existing = await AcademicRecord.findById(req.params.recordId);
+    if (!existing) {
       return res
         .status(404)
         .json({ success: false, message: "Academic record not found." });
     }
 
+    const nextTotal =
+      totalClasses !== undefined
+        ? Math.max(0, Number(totalClasses) || 0)
+        : existing.totalClasses;
+    const nextAttended =
+      attendedClasses !== undefined
+        ? Math.max(0, Math.min(nextTotal, Number(attendedClasses) || 0))
+        : Math.min(nextTotal, existing.attendedClasses);
+    const nextHasPractical =
+      hasPractical !== undefined
+        ? Boolean(hasPractical)
+        : Boolean(existing.hasPractical);
+    const nextRawInternal =
+      internalMarks !== undefined ? internalMarks : existing.internalMarks;
+    const nextRawPractical =
+      practicalMarks !== undefined ? practicalMarks : existing.practicalMarks;
+
+    const split = calculateInternalSplit({
+      hasPractical: nextHasPractical,
+      internalMarks: nextRawInternal,
+      practicalMarks: nextRawPractical,
+    });
+    const internalPct = (split.totalInternalMarks / 50) * 100;
+    const computedGrade = calculateGradeFromPercentage(internalPct);
+
+    existing.attendedClasses = nextAttended;
+    existing.totalClasses = nextTotal;
+    existing.hasPractical = nextHasPractical;
+    existing.internalMarks = split.internalMarks;
+    existing.practicalMarks = split.practicalMarks;
+    existing.internalScaled = split.internalScaled;
+    existing.practicalScaled = split.practicalScaled;
+    existing.totalInternalMarks = split.totalInternalMarks;
+    existing.gradePoint = computedGrade.gradePoint;
+    existing.letterGrade =
+      letterGrade !== undefined && String(letterGrade).trim()
+        ? String(letterGrade).trim()
+        : computedGrade.letterGrade;
+
+    if (credits !== undefined) existing.credits = Number(credits) || 3;
+    if (section !== undefined) existing.section = String(section).trim();
+
+    await existing.save();
+
+    const populated = await AcademicRecord.findById(existing._id).populate(
+      "studentId",
+      "name email department programme semester section registrationCode",
+    );
+
     res.json({
       success: true,
       message: "Attendance & internal grade updated.",
-      data: updated,
+      data: populated,
     });
   } catch (error) {
     next(error);
@@ -183,10 +239,47 @@ export async function updateAcademicRecord(req, res, next) {
 // POST /api/admin/student-portal/assignments
 export async function createAdminAssignment(req, res, next) {
   try {
+    const {
+      title,
+      description,
+      courseCode,
+      courseTitle,
+      department,
+      programme,
+      subjectCode,
+      section,
+      faculty,
+      semester,
+      dueDate,
+      maxMarks,
+      attachmentUrl,
+      createdByName,
+    } = req.body || {};
+
+    if (!title || !courseCode || !courseTitle || !faculty || !semester || !dueDate) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Title, course code, course title, faculty, semester, and due date are required.",
+      });
+    }
+
     const assignment = await Assignment.create({
-      ...req.body,
-      createdByName:
-        req.body?.createdByName || req.user?.name || "Administration",
+      title: String(title).trim(),
+      description: String(description || "").trim(),
+      courseCode: String(courseCode).trim().toUpperCase(),
+      courseTitle: String(courseTitle).trim(),
+      department: String(department || faculty || "").trim(),
+      programme: String(programme || "").trim(),
+      subjectCode: String(subjectCode || "").trim().toUpperCase(),
+      section: String(section || "").trim(),
+      faculty: String(faculty).trim(),
+      semester: String(semester).trim(),
+      dueDate: new Date(dueDate),
+      maxMarks: Math.max(1, Number(maxMarks) || 100),
+      attachmentUrl: String(attachmentUrl || "").trim(),
+      createdByEmail: req.user?.email || "admin@institution.edu",
+      createdByName: String(createdByName || req.user?.name || "Administration").trim(),
     });
     res.status(201).json({
       success: true,
@@ -212,9 +305,41 @@ export async function deleteAdminAssignment(req, res, next) {
 // POST /api/admin/student-portal/announcements
 export async function createAdminAnnouncement(req, res, next) {
   try {
+    const {
+      title,
+      summary,
+      category,
+      targetFaculty,
+      targetProgramme,
+      targetSemester,
+      targetSection,
+      deadlineDate,
+      ctaLabel,
+      ctaLink,
+      pinned,
+      postedBy,
+    } = req.body || {};
+
+    if (!title || !summary) {
+      return res.status(400).json({
+        success: false,
+        message: "Announcement title and summary are required.",
+      });
+    }
+
     const announcement = await Announcement.create({
-      ...req.body,
-      postedBy: req.body?.postedBy || req.user?.name || "Administration",
+      title: String(title).trim(),
+      summary: String(summary).trim(),
+      category: category || "Academic Notice",
+      targetFaculty: String(targetFaculty || "All").trim(),
+      targetProgramme: String(targetProgramme || "All").trim(),
+      targetSemester: String(targetSemester || "All").trim(),
+      targetSection: String(targetSection || "All").trim(),
+      deadlineDate: deadlineDate ? new Date(deadlineDate) : null,
+      ctaLabel: String(ctaLabel || "").trim(),
+      ctaLink: String(ctaLink || "").trim(),
+      pinned: Boolean(pinned),
+      postedBy: String(postedBy || req.user?.name || "Administration").trim(),
     });
     res.status(201).json({
       success: true,

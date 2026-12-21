@@ -21,7 +21,7 @@ export async function getDashboardStats(req, res, next) {
     ] = await Promise.all([
       PageContent.countDocuments(),
       Inquiry.countDocuments(),
-      Inquiry.countDocuments({ status: "new" }),
+      Inquiry.countDocuments({ status: { $in: ["new", "New"] } }),
       Application.countDocuments(),
       Application.countDocuments({
         status: { $in: ["submitted", "under_review"] },

@@ -4,6 +4,11 @@ import Assignment from "../../models/student/Assignment.js";
 import Submission from "../../models/student/Submission.js";
 import Announcement from "../../models/student/Announcement.js";
 import AcademicRecord from "../../models/student/AcademicRecord.js";
+import {
+  matchesScope,
+  getCoursesCatalog,
+  buildCascadeCatalog,
+} from "../../utils/academicCatalog.js";
 
 const DEFAULT_STUDENT_PORTAL_CMS = {
   brandTitle: "Student",
@@ -93,139 +98,11 @@ const DEFAULT_STUDENT_PORTAL_CMS = {
   },
 };
 
-function matchesScope(targetVal = "All", studentVal = "") {
-  const target = String(targetVal || "All")
-    .trim()
-    .toLowerCase();
-  if (!target || target === "all" || target === "general") return true;
-  const student = String(studentVal || "")
-    .trim()
-    .toLowerCase();
-  if (!student) return true;
-  return student.includes(target) || target.includes(student);
-}
-
-// Extract flat CMS courses & available departments from PageContent("courses")
-async function getCmsCatalog() {
-  const coursesPage = await PageContent.findOne({ slug: "courses" });
-  const rawData = coursesPage?.data || {};
-
-  const rawList = Array.isArray(rawData.courses)
-    ? rawData.courses
-    : Array.isArray(rawData.programmes)
-      ? rawData.programmes
-      : [];
-
-  const publishedCourses = rawList.filter((c) => c && c.enabled !== false);
-
-  const departments = Array.from(
-    new Set(
-      publishedCourses
-        .map((c) =>
-          String(c?.department || c?.school || c?.faculty || "").trim(),
-        )
-        .filter(Boolean),
-    ),
-  );
-
-  return { rawCourses: publishedCourses, departments };
-}
-
-function normalizeModuleEntry(m) {
-  if (typeof m === "string") {
-    return { title: m.trim(), credits: null };
-  }
-  const title = String(m?.title || m?.name || "").trim();
-  const parsedCredits = Number(m?.credits);
-  const credits =
-    Number.isFinite(parsedCredits) && parsedCredits > 0 ? parsedCredits : null;
-  return { title, credits };
-}
-
-// Extract Year -> Terms -> Modules (with credits) while keeping `items` for backwards compatibility
-function extractProgrammeModules(course) {
-  if (!course || typeof course !== "object") return [];
-
-  const groups = Array.isArray(course.semesters)
-    ? course.semesters
-    : Array.isArray(course.curriculum)
-      ? course.curriculum
-      : Array.isArray(course.years)
-        ? course.years
-        : [];
-
-  if (groups.length > 0) {
-    return groups.map((grp, idx) => {
-      const groupTitle =
-        grp.year ||
-        grp.yearLabel ||
-        grp.semesterLabel ||
-        grp.title ||
-        grp.name ||
-        `Year ${idx + 1}`;
-
-      // New Year -> Terms -> Modules structure
-      if (Array.isArray(grp.terms) && grp.terms.length > 0) {
-        const terms = grp.terms.map((term, tIdx) => {
-          const modules = Array.isArray(term?.modules)
-            ? term.modules.map(normalizeModuleEntry).filter((m) => m.title)
-            : [];
-          return {
-            semester: term?.semester || `Term ${tIdx + 1}`,
-            modules,
-            totalCredits: modules.reduce((sum, m) => sum + (m.credits || 0), 0),
-          };
-        });
-
-        const modules = terms.flatMap((t) => t.modules);
-        return {
-          groupTitle,
-          terms,
-          modules,
-          items: modules.map((m) => m.title),
-          totalCredits: terms.reduce((sum, t) => sum + t.totalCredits, 0),
-        };
-      }
-
-      // Legacy flat modules array
-      const modules = Array.isArray(grp.modules)
-        ? grp.modules.map(normalizeModuleEntry).filter((m) => m.title)
-        : [];
-
-      return {
-        groupTitle,
-        terms: [],
-        modules,
-        items: modules.map((m) => m.title),
-        totalCredits: modules.reduce((sum, m) => sum + (m.credits || 0), 0),
-      };
-    });
-  }
-
-  if (Array.isArray(course.modules) && course.modules.length > 0) {
-    const modules = course.modules
-      .map(normalizeModuleEntry)
-      .filter((m) => m.title);
-    return [
-      {
-        groupTitle: "Core Modules",
-        terms: [],
-        modules,
-        items: modules.map((m) => m.title),
-        totalCredits: modules.reduce((sum, m) => sum + (m.credits || 0), 0),
-      },
-    ];
-  }
-
-  return [];
-}
-
 async function ensureInitialStudentData(
-  user,
+  _user,
   department,
   programme,
   semester,
-  cmsModules,
 ) {
   // 1. Atomic Announcement seeding (no duplicates on concurrent requests)
   await Announcement.findOneAndUpdate(
@@ -268,65 +145,15 @@ async function ensureInitialStudentData(
     { upsert: true },
   );
 
-  // 3. Atomic AcademicRecord seeding built from real CMS syllabus modules & credits
-  const existingRecordCount = await AcademicRecord.countDocuments({
-    studentId: user._id,
-    semester,
-  });
-
-  if (existingRecordCount === 0) {
-    const flatSubjects = cmsModules
-      .flatMap((g) => {
-        if (Array.isArray(g.terms) && g.terms.length > 0) {
-          return g.terms.flatMap((t) => t.modules || []);
-        }
-        return Array.isArray(g.modules)
-          ? g.modules
-          : (g.items || []).map((title) => ({ title, credits: null }));
-      })
-      .filter((m) => m && m.title);
-
-    const subjectsToSeed =
-      flatSubjects.length > 0
-        ? flatSubjects.slice(0, 4)
-        : [
-            { title: "Core Departmental Foundations", credits: 3 },
-            { title: "Applied Practical Lab & Studio", credits: 3 },
-            { title: "Quantitative & Analytical Methods", credits: 3 },
-          ];
-
-    for (let i = 0; i < subjectsToSeed.length; i += 1) {
-      const code = `MOD-${101 + i}`;
-      const subj = subjectsToSeed[i];
-      await AcademicRecord.findOneAndUpdate(
-        { studentId: user._id, semester, courseCode: code },
-        {
-          $setOnInsert: {
-            studentId: user._id,
-            faculty: department,
-            semester,
-            courseCode: code,
-            courseTitle: subj.title,
-            credits: subj.credits || 3,
-            attendedClasses: 22 + i,
-            totalClasses: 26 + i,
-            internalMarks: 32 + i,
-            finalMarks: 46 + i,
-            letterGrade: i === 0 ? "A" : "A-",
-            gradePoint: i === 0 ? 4.0 : 3.7,
-          },
-        },
-        { upsert: true },
-      );
-    }
-  }
+  // Do NOT fabricate attendance or grades for real students.
+  // AcademicRecord documents should only be created by Faculty or Administration.
 }
 
 // GET /api/student/overview
 export async function getStudentOverview(req, res, next) {
   try {
     const user = req.user;
-    const { rawCourses, departments } = await getCmsCatalog();
+    const { courses: catalogCourses, departments } = await getCoursesCatalog();
 
     const portalCmsDoc = await PageContent.findOneAndUpdate(
       { slug: "student-portal" },
@@ -347,12 +174,12 @@ export async function getStudentOverview(req, res, next) {
     const semester = user.semester?.trim() || "Semester 1";
 
     // Filter CMS courses belonging to the student's Department
-    const departmentCourses = rawCourses.filter((c) =>
-      matchesScope(c?.department || c?.school || c?.faculty, department),
+    const departmentCourses = catalogCourses.filter((c) =>
+      matchesScope(c.department, department),
     );
 
     const visibleCourses =
-      departmentCourses.length > 0 ? departmentCourses : rawCourses;
+      departmentCourses.length > 0 ? departmentCourses : catalogCourses;
 
     // Find the student's exact enrolled Programme inside CMS courses
     const enrolledCourse =
@@ -372,7 +199,7 @@ export async function getStudentOverview(req, res, next) {
       enrolledCourse?.name ||
       "";
 
-    const curriculumGroups = extractProgrammeModules(enrolledCourse);
+    const curriculumGroups = enrolledCourse?.extractedCurriculum || [];
 
     await ensureInitialStudentData(
       user,
@@ -382,12 +209,14 @@ export async function getStudentOverview(req, res, next) {
       curriculumGroups,
     );
 
-    // Assignments scoped to Department + Semester
+    // Assignments scoped to Department + Programme + Semester + Section
     const allAssignments = await Assignment.find({}).sort({ dueDate: 1 });
     const scopedAssignments = allAssignments.filter(
       (a) =>
         matchesScope(a.faculty, department) &&
-        matchesScope(a.semester, semester),
+        matchesScope(a.programme, programme) &&
+        matchesScope(a.semester, semester) &&
+        matchesScope(a.section, user.section || ""),
     );
 
     const submissions = await Submission.find({ studentId: user._id });
@@ -398,7 +227,7 @@ export async function getStudentOverview(req, res, next) {
       submission: subMap.get(String(a._id)) || null,
     }));
 
-    // Announcements scoped to Department + Semester
+    // Announcements scoped to Department + Programme + Semester + Section
     const allAnnouncements = await Announcement.find({}).sort({
       pinned: -1,
       createdAt: -1,
@@ -406,7 +235,9 @@ export async function getStudentOverview(req, res, next) {
     const scopedAnnouncements = allAnnouncements.filter(
       (ann) =>
         matchesScope(ann.targetFaculty, department) &&
-        matchesScope(ann.targetSemester, semester),
+        matchesScope(ann.targetProgramme, programme) &&
+        matchesScope(ann.targetSemester, semester) &&
+        matchesScope(ann.targetSection, user.section || ""),
     );
 
     // Attendance & Grades
@@ -426,13 +257,12 @@ export async function getStudentOverview(req, res, next) {
         faculty: department,
         programme,
         semester,
+        section: user.section || "",
         registrationCode: user.registrationCode || "",
       },
       availableDepartments: departments,
-      departmentCourses: visibleCourses.map((c) => ({
-        ...c,
-        extractedCurriculum: extractProgrammeModules(c),
-      })),
+      catalog: buildCascadeCatalog(visibleCourses),
+      departmentCourses: visibleCourses,
       enrolledCourse: enrolledCourse
         ? {
             ...enrolledCourse,
@@ -484,7 +314,7 @@ export async function unsubmitStudentAssignment(req, res, next) {
 // POST /api/student/assignments/:id/submit
 export async function submitStudentAssignment(req, res, next) {
   try {
-    const { pdfUrl, fileName, notes } = req.body || {};
+    const { pdfUrl, pdfPublicId, fileName, notes } = req.body || {};
     if (!pdfUrl) {
       return res
         .status(400)
@@ -520,6 +350,7 @@ export async function submitStudentAssignment(req, res, next) {
         studentEmail: req.user.email,
         registrationCode: req.user.registrationCode || "",
         pdfUrl: String(pdfUrl).trim(),
+        pdfPublicId: String(pdfPublicId || "").trim(),
         fileName: String(fileName || "submission.pdf").trim(),
         notes: String(notes || "").trim(),
         status: existing ? "Resubmitted" : "Submitted",

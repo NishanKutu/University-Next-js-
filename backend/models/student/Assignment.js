@@ -6,6 +6,11 @@ const assignmentSchema = new mongoose.Schema(
     description: { type: String, default: "" },
     courseCode: { type: String, required: true, trim: true },
     courseTitle: { type: String, required: true, trim: true },
+    // Backward-compatible CMS catalog fields
+    department: { type: String, trim: true, default: "" },
+    programme: { type: String, trim: true, default: "" },
+    subjectCode: { type: String, trim: true, default: "" },
+    section: { type: String, trim: true, default: "" },
     faculty: { type: String, required: true, trim: true }, // e.g. "School of Computing"
     semester: { type: String, required: true, trim: true }, // e.g. "Semester 1" or "Year 1"
     dueDate: { type: Date, required: true },

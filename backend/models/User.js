@@ -54,6 +54,11 @@ const userSchema = new mongoose.Schema(
       trim: true,
       default: "Semester 1",
     },
+    section: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     subRole: {
       type: String,
       trim: true,

@@ -16,7 +16,9 @@ const announcementSchema = new mongoose.Schema(
       default: "Academic Notice",
     },
     targetFaculty: { type: String, default: "All" }, // "All" or specific faculty/department
+    targetProgramme: { type: String, default: "All" }, // "All" or specific programme
     targetSemester: { type: String, default: "All" }, // "All" or specific semester/year
+    targetSection: { type: String, default: "All" }, // "All" or specific section
     deadlineDate: { type: Date, default: null },
     ctaLabel: { type: String, default: "" },
     ctaLink: { type: String, default: "" },

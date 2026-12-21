@@ -9,7 +9,9 @@ import {
   createFacultyAnnouncement,
   updateFacultyAnnouncement,
   deleteFacultyAnnouncement,
-  upsertAcademicRecord,
+  getFacultyCatalog,
+  getFacultyRoster,
+  bulkUpsertAcademicRecords,
 } from "../../controllers/faculty/facultyPortalController.js";
 
 const router = express.Router();
@@ -17,6 +19,8 @@ const router = express.Router();
 router.use(protect, authorizeRoles("faculty", "admin", "Super Admin"));
 
 router.get("/overview", getFacultyOverview);
+router.get("/catalog", getFacultyCatalog);
+router.get("/roster", getFacultyRoster);
 
 router.post("/assignments", createFacultyAssignment);
 router.patch("/assignments/:id", updateFacultyAssignment);
@@ -27,6 +31,6 @@ router.post("/announcements", createFacultyAnnouncement);
 router.patch("/announcements/:id", updateFacultyAnnouncement);
 router.delete("/announcements/:id", deleteFacultyAnnouncement);
 
-router.post("/academics", upsertAcademicRecord);
+router.post("/academics/bulk", bulkUpsertAcademicRecords);
 
 export default router;

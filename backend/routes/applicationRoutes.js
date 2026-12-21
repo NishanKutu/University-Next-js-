@@ -6,17 +6,19 @@ import {
   updateApplication,
   deleteApplication,
 } from "../controllers/applicationController.js";
-import { protectAdmin } from "../middleware/authMiddleware.js";
+import { protect, authorizeRoles } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
 router.get("/track/:ref", trackApplication);
 
-router.route("/").get(protectAdmin, listApplications).post(submitApplication);
+const adminOnly = [protect, authorizeRoles("admin", "Super Admin")];
+
+router.route("/").get(...adminOnly, listApplications).post(submitApplication);
 
 router
   .route("/:id")
-  .patch(protectAdmin, updateApplication)
-  .delete(protectAdmin, deleteApplication);
+  .patch(...adminOnly, updateApplication)
+  .delete(...adminOnly, deleteApplication);
 
 export default router;
