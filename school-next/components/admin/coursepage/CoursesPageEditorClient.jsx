@@ -24,11 +24,7 @@ import {
   EyeOff,
 } from "lucide-react";
 
-const RAW_API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
-const API_BASE_URL = RAW_API_BASE.endsWith("/api")
-  ? RAW_API_BASE
-  : `${RAW_API_BASE}/api`;
+import { API_BASE_URL } from "@/lib/authSession";
 
 const inputCls =
   "w-full rounded-xl border border-border/80 bg-background/90 px-3.5 py-2 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20";
@@ -290,18 +286,10 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
     setSaving(true);
     setSaveBanner("");
     try {
-      const token =
-        typeof window !== "undefined"
-          ? window.localStorage.getItem("institutional_token") ||
-            window.localStorage.getItem("institutional_admin_token")
-          : null;
-
       const res = await fetch(`${API_BASE_URL}/pages/courses`, {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData),
       });
       if (!res.ok) throw new Error("API offline");

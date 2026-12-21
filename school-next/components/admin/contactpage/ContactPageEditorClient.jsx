@@ -18,21 +18,10 @@ import {
   MapPin,
 } from "lucide-react";
 
-const RAW_API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
-const API_BASE_URL = RAW_API_BASE.endsWith("/api")
-  ? RAW_API_BASE
-  : `${RAW_API_BASE}/api`;
+import { API_BASE_URL } from "@/lib/authSession";
 
 function getAuthHeaders(includeJson = false) {
-  const token =
-    typeof window !== "undefined"
-      ? window.localStorage.getItem("institutional_admin_token")
-      : null;
-  return {
-    ...(includeJson ? { "Content-Type": "application/json" } : {}),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+  return includeJson ? { "Content-Type": "application/json" } : {};
 }
 
 const TABS = [
@@ -87,6 +76,7 @@ export default function ContactPageEditorClient({
     try {
       const res = await fetch(`${API_BASE_URL}/contact`, {
         headers: getAuthHeaders(false),
+        credentials: "include",
         cache: "no-store",
       });
       if (res.ok) {
@@ -139,6 +129,7 @@ export default function ContactPageEditorClient({
     try {
       await fetch(`${API_BASE_URL}/contact/${id}`, {
         method: "PATCH",
+        credentials: "include",
         headers: getAuthHeaders(true),
         body: JSON.stringify({ status }),
       });
@@ -153,6 +144,7 @@ export default function ContactPageEditorClient({
     try {
       await fetch(`${API_BASE_URL}/contact/${id}`, {
         method: "DELETE",
+        credentials: "include",
         headers: getAuthHeaders(false),
       });
       window.dispatchEvent(new Event("inquiries:updated"));
@@ -167,6 +159,7 @@ export default function ContactPageEditorClient({
     try {
       const res = await fetch(`${API_BASE_URL}/pages/contact`, {
         method: "PUT",
+        credentials: "include",
         headers: getAuthHeaders(true),
         body: JSON.stringify(formData),
       });

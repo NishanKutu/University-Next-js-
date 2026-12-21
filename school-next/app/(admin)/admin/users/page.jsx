@@ -1,19 +1,25 @@
 import UsersManagerClient from "./UsersManagerClient";
 import { parseDurationYears } from "@/lib/courseDuration";
+import { getServerApiBaseUrl } from "@/lib/authSession";
 
-const RAW_API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
-const API_BASE_URL = RAW_API_BASE.endsWith("/api")
-  ? RAW_API_BASE
-  : `${RAW_API_BASE}/api`;
+const API_BASE_URL = getServerApiBaseUrl();
 
 async function getInstitutionalCatalog() {
   try {
-    const res = await fetch(`${API_BASE_URL}/pages/courses`, {
-      cache: "no-store",
-    });
-    const json = res.ok ? await res.json() : {};
+    const [coursesRes, settingsRes] = await Promise.all([
+      fetch(`${API_BASE_URL}/pages/courses`, { cache: "no-store" }),
+      fetch(`${API_BASE_URL}/settings`, { cache: "no-store" }),
+    ]);
+    const json = coursesRes.ok ? await coursesRes.json() : {};
+    const settingsJson = settingsRes.ok ? await settingsRes.json() : {};
     const courseData = json?.data?.data || json?.data || {};
+    const settingsData = settingsJson?.data || settingsJson || {};
+
+    const sections =
+      Array.isArray(settingsData.academicSections) &&
+      settingsData.academicSections.length > 0
+        ? settingsData.academicSections
+        : ["Section A", "Section B", "Section C", "Section D"];
 
     const allCourses = Array.isArray(courseData.courses)
       ? courseData.courses
@@ -53,9 +59,13 @@ async function getInstitutionalCatalog() {
       })
       .filter((p) => p.title);
 
-    return { departments, programs };
+    return { departments, programs, sections };
   } catch {
-    return { departments: [], programs: [] };
+    return {
+      departments: [],
+      programs: [],
+      sections: ["Section A", "Section B", "Section C", "Section D"],
+    };
   }
 }
 
@@ -64,6 +74,12 @@ export const metadata = {
 };
 
 export default async function AdminUsersPage() {
-  const { departments, programs } = await getInstitutionalCatalog();
-  return <UsersManagerClient departments={departments} programs={programs} />;
+  const { departments, programs, sections } = await getInstitutionalCatalog();
+  return (
+    <UsersManagerClient
+      departments={departments}
+      programs={programs}
+      initialSections={sections}
+    />
+  );
 }

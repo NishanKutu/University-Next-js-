@@ -69,13 +69,31 @@ export default function StudentAcademicsPage() {
     [data?.academicRecords],
   );
 
+  const catalogSemesters = React.useMemo(() => {
+    const programmes = data?.catalog?.programmes || [];
+    const enrolled = String(profile.programme || "").trim().toLowerCase();
+    const match =
+      programmes.find(
+        (p) => String(p.title || "").trim().toLowerCase() === enrolled,
+      ) ||
+      programmes.find(
+        (p) =>
+          enrolled && String(p.title || "").toLowerCase().includes(enrolled),
+      );
+    const list = match
+      ? match.semesters || []
+      : programmes.flatMap((p) => p.semesters || []);
+    return list.map((s) => s.semester).filter(Boolean);
+  }, [data?.catalog, profile.programme]);
+
   const semesters = React.useMemo(() => {
     const set = new Set(["All"]);
+    catalogSemesters.forEach((sem) => set.add(sem));
     records.forEach((r) => {
       if (r.semester) set.add(r.semester);
     });
     return Array.from(set);
-  }, [records]);
+  }, [records, catalogSemesters]);
 
   const visibleRecords = React.useMemo(() => {
     if (selectedSemester === "All") return records;
@@ -167,7 +185,9 @@ export default function StudentAcademicsPage() {
         </h1>
         <p className="mt-1 text-xs text-muted-foreground">
           College internal marks for{" "}
-          <strong className="text-foreground">{deptLabel}</strong> are capped at{" "}
+          <strong className="text-foreground">{deptLabel}</strong>
+          {profile.programme ? ` (${profile.programme})` : ""}
+          {profile.section ? ` • ${profile.section}` : ""} are capped at{" "}
           <strong className="text-foreground">50%</strong> (25% Theory + 25%
           Practical if applicable, or 50% Theory only). The remaining 50% is
           evaluated in the Board Exam.

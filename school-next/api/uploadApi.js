@@ -1,8 +1,4 @@
-const RAW_API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
-const API_BASE_URL = RAW_API_BASE.endsWith("/api")
-  ? RAW_API_BASE
-  : `${RAW_API_BASE}/api`;
+const API_BASE_URL = "/api";
 
 /**
  * Uploads an image file to the Express + Cloudinary endpoint (`POST /api/upload`),
@@ -26,15 +22,9 @@ export async function uploadImageToCloudinary(
   formData.append("folder", folder);
 
   try {
-    const token =
-      typeof window !== "undefined"
-        ? window.localStorage.getItem("institutional_admin_token") ||
-          window.localStorage.getItem("admin_token")
-        : null;
-
     const res = await fetch(`${API_BASE_URL}/upload`, {
       method: "POST",
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: "include",
       body: formData,
     });
 

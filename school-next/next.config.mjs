@@ -16,15 +16,16 @@ const nextConfig = {
     ];
   },
   async rewrites() {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const rawApiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const apiOrigin = rawApiUrl.replace(/\/+$/, "").replace(/\/api$/, "");
     return [
       {
         source: "/api/:path*",
-        destination: `${apiUrl}/api/:path*`,
+        destination: `${apiOrigin}/api/:path*`,
       },
       {
         source: "/uploads/:path*",
-        destination: `${apiUrl}/uploads/:path*`,
+        destination: `${apiOrigin}/uploads/:path*`,
       },
     ];
   },

@@ -175,6 +175,12 @@ export default function StudentDashboardPage() {
             ({enrolledYears} {enrolledYears === 1 ? "Year" : "Years"}) • Current
             Cohort:{" "}
             <strong className="text-foreground">{profile.semester}</strong>
+            {profile.section ? (
+              <>
+                {" "}• Section:{" "}
+                <strong className="text-foreground">{profile.section}</strong>
+              </>
+            ) : null}
           </p>
         </div>
 

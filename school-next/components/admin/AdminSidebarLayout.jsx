@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { clearAuthSession, getStoredToken } from "@/lib/authSession";
+import { API_BASE_URL, logoutSession } from "@/lib/authSession";
 import {
   LayoutDashboard,
   Home,
@@ -25,12 +25,6 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
-
-const RAW_API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
-const API_BASE_URL = RAW_API_BASE.endsWith("/api")
-  ? RAW_API_BASE
-  : `${RAW_API_BASE}/api`;
 
 const ADMIN_NAV_GROUPS = [
   {
@@ -108,8 +102,8 @@ export default function AdminSidebarLayout({ children }) {
     }
   }, [currentUserRaw]);
 
-  const handleLogout = () => {
-    clearAuthSession();
+  const handleLogout = async () => {
+    await logoutSession();
     router.push("/login?role=admin");
     router.refresh();
   };
@@ -119,10 +113,9 @@ export default function AdminSidebarLayout({ children }) {
 
     async function syncUnreadCount() {
       try {
-        const token = getStoredToken();
         const res = await fetch(`${API_BASE_URL}/contact`, {
           cache: "no-store",
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: "include",
         });
         if (!res.ok) return;
         const json = await res.json();

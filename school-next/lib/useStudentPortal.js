@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { API_BASE_URL, getStoredToken } from "@/lib/authSession";
+import { API_BASE_URL } from "@/lib/authSession";
 
 export function useStudentPortal() {
   const [data, setData] = React.useState(null);
@@ -18,10 +18,9 @@ export function useStudentPortal() {
 
     async function loadOverview() {
       try {
-        const token = getStoredToken();
         const res = await fetch(`${API_BASE_URL}/student/overview`, {
           cache: "no-store",
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: "include",
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || !json?.success) {
@@ -60,18 +59,18 @@ export function useStudentPortal() {
         throw new Error("Only PDF (.pdf) files are accepted.");
       }
 
-      const token = getStoredToken();
       const formData = new FormData();
       formData.append("file", file);
 
-      const uploadRes = await fetch(`${API_BASE_URL}/upload`, {
+      const uploadRes = await fetch(`${API_BASE_URL}/upload/document`, {
         method: "POST",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: "include",
         body: formData,
       });
       const uploadJson = await uploadRes.json().catch(() => ({}));
       const pdfUrl =
         uploadJson?.url || uploadJson?.fileUrl || uploadJson?.data?.url;
+      const pdfPublicId = uploadJson?.public_id || uploadJson?.publicId || "";
 
       if (!uploadRes.ok || !pdfUrl) {
         throw new Error(uploadJson?.message || "PDF upload failed");
@@ -81,12 +80,11 @@ export function useStudentPortal() {
         `${API_BASE_URL}/student/assignments/${assignmentId}/submit`,
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             pdfUrl,
+            pdfPublicId,
             fileName: file.name,
             notes,
           }),
@@ -105,12 +103,11 @@ export function useStudentPortal() {
 
   const unsubmitAssignment = React.useCallback(
     async (assignmentId) => {
-      const token = getStoredToken();
       const res = await fetch(
         `${API_BASE_URL}/student/assignments/${assignmentId}/submit`,
         {
           method: "DELETE",
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: "include",
         },
       );
       const json = await res.json().catch(() => ({}));

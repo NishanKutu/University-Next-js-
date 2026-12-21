@@ -21,11 +21,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-const RAW_API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
-const API_BASE_URL = RAW_API_BASE.endsWith("/api")
-  ? RAW_API_BASE
-  : `${RAW_API_BASE}/api`;
+import { API_BASE_URL } from "@/lib/authSession";
 
 const PAGE_EDITORS = [
   {
@@ -92,19 +88,50 @@ const PAGE_EDITORS = [
 
 function normalizeInquiries(rawList) {
   if (!Array.isArray(rawList)) return [];
-  return rawList.map((item, idx) => ({
-    ...item,
-    id: String(item._id || item.id || item.refId || `inq-${idx}`),
-    refId: item.refId || item.referenceId || `INQ-${idx + 1}`,
-    fullName: item.fullName || item.name || "Prospective Student",
-    department: item.department || item.subject || "General Inquiry",
-    status: item.status || "New",
-  }));
+  return rawList.map((item, idx) => {
+    const fd =
+      item?.formData && typeof item.formData === "object" ? item.formData : {};
+    const rawStatus = String(item?.status || "new")
+      .trim()
+      .toLowerCase();
+    const statusLabel =
+      rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1);
+    return {
+      ...item,
+      id: String(item._id || item.id || item.refId || `inq-${idx}`),
+      refId:
+        item.refId ||
+        item.referenceId ||
+        (item._id
+          ? `INQ-${String(item._id).slice(-6).toUpperCase()}`
+          : `INQ-${idx + 1}`),
+      fullName:
+        fd.fullName ||
+        fd.name ||
+        item.fullName ||
+        item.name ||
+        "Prospective Student",
+      department:
+        fd.department ||
+        fd.subject ||
+        item.department ||
+        item.subject ||
+        "General Inquiry",
+      programInterest:
+        fd.programInterest ||
+        fd.programme ||
+        fd.program ||
+        item.programInterest ||
+        "",
+      message: fd.message || fd.inquiry || item.message || "",
+      status: statusLabel,
+    };
+  });
 }
 
 async function fetchJsonSafe(url) {
   try {
-    const res = await fetch(url, { cache: "no-store" });
+    const res = await fetch(url, { cache: "no-store", credentials: "include" });
     if (!res.ok) return null;
     const json = await res.json();
     return json?.data ?? json ?? null;
@@ -212,31 +239,38 @@ export default function AdminDashboardClient({
 
   const filteredInquiries = React.useMemo(() => {
     if (inquiryFilter === "All") return inquiries;
-    return inquiries.filter((item) => item.status === inquiryFilter);
+    const filterKey = inquiryFilter.toLowerCase();
+    return inquiries.filter(
+      (item) => String(item.status || "new").toLowerCase() === filterKey,
+    );
   }, [inquiries, inquiryFilter]);
 
   const toggleInquiryStatus = async (item) => {
-    const nextStatus = item.status === "New" ? "Replied" : "New";
+    const isNew = String(item.status || "new").toLowerCase() === "new";
+    const nextStatusApi = isNew ? "replied" : "new";
+    const nextStatusLabel = isNew ? "Replied" : "New";
     const targetId = item._id || item.id;
 
     setInquiries((prev) =>
       prev.map((entry) =>
-        entry.id === item.id ? { ...entry, status: nextStatus } : entry,
+        entry.id === item.id ? { ...entry, status: nextStatusLabel } : entry,
       ),
     );
 
     try {
       let res = await fetch(`${API_BASE_URL}/contact/${targetId}`, {
         method: "PATCH",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: nextStatus }),
+        body: JSON.stringify({ status: nextStatusApi }),
       });
 
       if (res.status === 404 || res.status === 405) {
         res = await fetch(`${API_BASE_URL}/contact/${targetId}`, {
           method: "PUT",
+          credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: nextStatus }),
+          body: JSON.stringify({ status: nextStatusApi }),
         });
       }
 

@@ -17,11 +17,7 @@ import {
   Award,
 } from "lucide-react";
 
-const RAW_API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
-const API_BASE_URL = RAW_API_BASE.endsWith("/api")
-  ? RAW_API_BASE
-  : `${RAW_API_BASE}/api`;
+import { API_BASE_URL } from "@/lib/authSession";
 
 const TABS = [
   { id: "programs", label: "1. Scholarship Programmes" },
@@ -71,17 +67,10 @@ export default function ScholarshipsPageEditorClient({ initialData = {} }) {
     setSaving(true);
     setSaveBanner("");
     try {
-      const token =
-        typeof window !== "undefined"
-          ? window.localStorage.getItem("institutional_admin_token")
-          : null;
-
       const res = await fetch(`${API_BASE_URL}/pages/scholarships`, {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData),
       });
       if (!res.ok) throw new Error("API offline");

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { API_BASE_URL, getStoredToken } from "@/lib/authSession";
+import { API_BASE_URL } from "@/lib/authSession";
 
 export function useFacultyPortal() {
   const [data, setData] = React.useState(null);
@@ -18,10 +18,9 @@ export function useFacultyPortal() {
 
     async function loadOverview() {
       try {
-        const token = getStoredToken();
         const res = await fetch(`${API_BASE_URL}/faculty/overview`, {
           cache: "no-store",
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: "include",
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || !json?.success) {
@@ -50,12 +49,11 @@ export function useFacultyPortal() {
 
   const request = React.useCallback(
     async (path, options = {}) => {
-      const token = getStoredToken();
       const res = await fetch(`${API_BASE_URL}${path}`, {
         ...options,
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(options.headers || {}),
         },
       });
@@ -130,15 +128,6 @@ export function useFacultyPortal() {
     [request],
   );
 
-  const saveAcademicRecord = React.useCallback(
-    (payload) =>
-      request("/faculty/academics", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }),
-    [request],
-  );
-
   return {
     data,
     loading,
@@ -151,6 +140,5 @@ export function useFacultyPortal() {
     createAnnouncement,
     updateAnnouncement,
     deleteAnnouncement,
-    saveAcademicRecord,
   };
 }

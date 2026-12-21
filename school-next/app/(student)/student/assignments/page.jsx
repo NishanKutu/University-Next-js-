@@ -286,7 +286,7 @@ export default function StudentAssignmentsPage() {
 
                     <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
                       <a
-                        href={sub.pdfUrl}
+                        href={`/api/upload/submissions/${sub._id}/file`}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-background px-3.5 py-1.5 text-xs font-bold text-foreground hover:bg-accent"

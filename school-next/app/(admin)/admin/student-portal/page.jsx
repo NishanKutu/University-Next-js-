@@ -2,7 +2,16 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { API_BASE_URL, getStoredToken } from "@/lib/authSession";
+import { API_BASE_URL } from "@/lib/authSession";
+import {
+  getDepartments,
+  getProgrammes,
+  getSemesters,
+  getSubjects,
+  getSemesterOptions,
+  normalizeKey,
+} from "@/lib/academicCascade";
+import AdminBoardExamPanel from "@/components/admin/AdminBoardExamPanel";
 import { Button } from "@/components/ui/button";
 import {
   Award,
@@ -160,11 +169,7 @@ function mergeStudentCms(incoming = {}) {
 }
 
 function getAuthHeaders() {
-  const token = getStoredToken();
-  return {
-    "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+  return { "Content-Type": "application/json" };
 }
 
 function Field({ label, value, onChange, type = "text", multiline = false }) {
@@ -204,12 +209,13 @@ export default function AdminStudentPortalPage() {
 
   const [portalCms, setPortalCms] = React.useState(DEFAULT_STUDENT_PORTAL_CMS);
   const [courses, setCourses] = React.useState([]);
+  const [catalog, setCatalog] = React.useState({});
+  const [availableSections, setAvailableSections] = React.useState([]);
   const [records, setRecords] = React.useState([]);
   const [announcements, setAnnouncements] = React.useState([]);
   const [assignments, setAssignments] = React.useState([]);
 
   // Draft edits for records (keyed by record._id)
-  const [boardDrafts, setBoardDrafts] = React.useState({});
   const [academicDrafts, setAcademicDrafts] = React.useState({});
 
   // New Announcement form
@@ -218,7 +224,9 @@ export default function AdminStudentPortalPage() {
     summary: "",
     category: "Exam Form",
     targetFaculty: "All",
+    targetProgramme: "All",
     targetSemester: "All",
+    targetSection: "All",
     deadlineDate: "",
     ctaLabel: "View Details",
     ctaLink: "",
@@ -229,10 +237,14 @@ export default function AdminStudentPortalPage() {
   const [newAssign, setNewAssign] = React.useState({
     title: "",
     description: "",
+    department: "",
+    programme: "",
+    subjectCode: "",
+    section: "",
     courseCode: "",
     courseTitle: "",
     faculty: "All",
-    semester: "Semester 1",
+    semester: "",
     dueDate: "",
     maxMarks: 100,
   });
@@ -242,11 +254,13 @@ export default function AdminStudentPortalPage() {
     setTimeout(() => setBanner({ type: "", text: "" }), 4000);
   };
 
-  const fetchOverview = React.useCallback(async () => {
-    setLoading(true);
+  const fetchOverview = React.useCallback(async (options = {}) => {
+    const silent = Boolean(options.silent);
+    if (!silent) setLoading(true);
     try {
       const res = await fetch(`${API_BASE_URL}/admin/student-portal/overview`, {
         cache: "no-store",
+        credentials: "include",
         headers: getAuthHeaders(),
       });
       const json = await res.json();
@@ -255,18 +269,14 @@ export default function AdminStudentPortalPage() {
 
       setPortalCms(mergeStudentCms(json.portalCms || {}));
       setCourses(json.courses || []);
+      setCatalog(json.catalog || {});
+      setAvailableSections(json.availableSections || []);
       setRecords(json.academicRecords || []);
       setAnnouncements(json.announcements || []);
       setAssignments(json.assignments || []);
 
-      const bDraft = {};
       const aDraft = {};
       (json.academicRecords || []).forEach((r) => {
-        bDraft[r._id] = {
-          boardMarks: r.boardMarks ?? "",
-          boardGrade: r.boardGrade || "Pending",
-          boardStatus: r.boardStatus || "Published",
-        };
         aDraft[r._id] = {
           attendedClasses: r.attendedClasses ?? 0,
           totalClasses: r.totalClasses ?? 0,
@@ -276,18 +286,32 @@ export default function AdminStudentPortalPage() {
           letterGrade: r.letterGrade || "A",
         };
       });
-      setBoardDrafts(bDraft);
       setAcademicDrafts(aDraft);
     } catch (err) {
       showBanner("error", err.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   React.useEffect(() => {
     fetchOverview();
   }, [fetchOverview]);
+
+  // CMS cascade options for assignment & announcement forms
+  const adminDepartments = getDepartments(catalog);
+  const assignFormProgrammes = getProgrammes(catalog, newAssign.department);
+  const assignFormProgramme =
+    assignFormProgrammes.find(
+      (p) => normalizeKey(p.title) === normalizeKey(newAssign.programme),
+    ) || null;
+  const assignFormSemesters = getSemesters(assignFormProgramme);
+  const assignFormSubjects = getSubjects(
+    assignFormProgramme,
+    newAssign.semester,
+  );
+  const annProgrammes = getProgrammes(catalog, newAnn.targetFaculty);
+  const annSemesterOptions = getSemesterOptions(catalog, newAnn.targetFaculty);
 
   // CMS state updaters
   const updateCmsTop = (key, value) => {
@@ -320,30 +344,6 @@ export default function AdminStudentPortalPage() {
     }));
   };
 
-  const handleSaveBoardExam = async (recordId) => {
-    setSavingId(recordId);
-    try {
-      const res = await fetch(
-        `${API_BASE_URL}/admin/student-portal/board-exams/${recordId}`,
-        {
-          method: "PUT",
-          headers: getAuthHeaders(),
-          body: JSON.stringify(boardDrafts[recordId] || {}),
-        },
-      );
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.message || "Save failed.");
-      setRecords((prev) =>
-        prev.map((r) => (r._id === recordId ? json.data : r)),
-      );
-      showBanner("success", "Board exam result published.");
-    } catch (err) {
-      showBanner("error", err.message);
-    } finally {
-      setSavingId("");
-    }
-  };
-
   const handleSaveAcademic = async (recordId) => {
     setSavingId(recordId);
     try {
@@ -351,6 +351,7 @@ export default function AdminStudentPortalPage() {
         `${API_BASE_URL}/admin/student-portal/academics/${recordId}`,
         {
           method: "PUT",
+          credentials: "include",
           headers: getAuthHeaders(),
           body: JSON.stringify(academicDrafts[recordId] || {}),
         },
@@ -376,6 +377,7 @@ export default function AdminStudentPortalPage() {
         `${API_BASE_URL}/admin/student-portal/announcements`,
         {
           method: "POST",
+          credentials: "include",
           headers: getAuthHeaders(),
           body: JSON.stringify(newAnn),
         },
@@ -388,7 +390,9 @@ export default function AdminStudentPortalPage() {
         summary: "",
         category: "Exam Form",
         targetFaculty: "All",
+        targetProgramme: "All",
         targetSemester: "All",
+        targetSection: "All",
         deadlineDate: "",
         ctaLabel: "View Details",
         ctaLink: "",
@@ -406,7 +410,7 @@ export default function AdminStudentPortalPage() {
     try {
       const res = await fetch(
         `${API_BASE_URL}/admin/student-portal/announcements/${id}`,
-        { method: "DELETE", headers: getAuthHeaders() },
+        { method: "DELETE", credentials: "include", headers: getAuthHeaders() },
       );
       if (!res.ok) throw new Error("Delete failed.");
       setAnnouncements((prev) => prev.filter((a) => a._id !== id));
@@ -418,12 +422,20 @@ export default function AdminStudentPortalPage() {
 
   const handleCreateAssignment = async (e) => {
     e.preventDefault();
+    if (!newAssign.courseCode || !newAssign.courseTitle || !newAssign.semester) {
+      showBanner(
+        "error",
+        "Select programme, semester, and subject from the CMS catalog.",
+      );
+      return;
+    }
     setSavingId("new-assign");
     try {
       const res = await fetch(
         `${API_BASE_URL}/admin/student-portal/assignments`,
         {
           method: "POST",
+          credentials: "include",
           headers: getAuthHeaders(),
           body: JSON.stringify(newAssign),
         },
@@ -434,10 +446,14 @@ export default function AdminStudentPortalPage() {
       setNewAssign({
         title: "",
         description: "",
+        department: "",
+        programme: "",
+        subjectCode: "",
+        section: "",
         courseCode: "",
         courseTitle: "",
         faculty: "All",
-        semester: "Semester 1",
+        semester: "",
         dueDate: "",
         maxMarks: 100,
       });
@@ -453,7 +469,7 @@ export default function AdminStudentPortalPage() {
     try {
       const res = await fetch(
         `${API_BASE_URL}/admin/student-portal/assignments/${id}`,
-        { method: "DELETE", headers: getAuthHeaders() },
+        { method: "DELETE", credentials: "include", headers: getAuthHeaders() },
       );
       if (!res.ok) throw new Error("Delete failed.");
       setAssignments((prev) => prev.filter((a) => a._id !== id));
@@ -469,6 +485,7 @@ export default function AdminStudentPortalPage() {
     try {
       const res = await fetch(`${API_BASE_URL}/admin/student-portal/cms`, {
         method: "PUT",
+        credentials: "include",
         headers: getAuthHeaders(),
         body: JSON.stringify({ data: portalCms }),
       });
@@ -555,106 +572,12 @@ export default function AdminStudentPortalPage() {
           <span>Loading Student Portal admin workspace...</span>
         </div>
       ) : activeTab === "board-exams" ? (
-        <div className="overflow-hidden rounded-3xl border border-border/80 bg-card/90 shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border/70 bg-background/60 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                <tr>
-                  <th className="px-4 py-3.5">Student & Subject</th>
-                  <th className="px-4 py-3.5">Board Marks</th>
-                  <th className="px-4 py-3.5">Final Grade</th>
-                  <th className="px-4 py-3.5">Status</th>
-                  <th className="px-4 py-3.5 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {records.map((rec) => {
-                  const d = boardDrafts[rec._id] || {};
-                  return (
-                    <tr key={rec._id}>
-                      <td className="px-4 py-3">
-                        <p className="font-bold text-foreground">
-                          {rec.studentId?.name || "Student"}{" "}
-                          <span className="font-mono text-[11px] text-muted-foreground">
-                            ({rec.studentId?.registrationCode || rec.semester})
-                          </span>
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                          {rec.courseCode} • {rec.courseTitle}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3">
-                        <input
-                          type="number"
-                          value={d.boardMarks ?? ""}
-                          onChange={(e) =>
-                            setBoardDrafts((prev) => ({
-                              ...prev,
-                              [rec._id]: {
-                                ...prev[rec._id],
-                                boardMarks: e.target.value,
-                              },
-                            }))
-                          }
-                          placeholder="e.g. 84"
-                          className="w-24 rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs"
-                        />
-                      </td>
-                      <td className="px-4 py-3">
-                        <input
-                          type="text"
-                          value={d.boardGrade || ""}
-                          onChange={(e) =>
-                            setBoardDrafts((prev) => ({
-                              ...prev,
-                              [rec._id]: {
-                                ...prev[rec._id],
-                                boardGrade: e.target.value,
-                              },
-                            }))
-                          }
-                          placeholder="A / A- / Pending"
-                          className="w-24 rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs"
-                        />
-                      </td>
-                      <td className="px-4 py-3">
-                        <select
-                          value={d.boardStatus || "Published"}
-                          onChange={(e) =>
-                            setBoardDrafts((prev) => ({
-                              ...prev,
-                              [rec._id]: {
-                                ...prev[rec._id],
-                                boardStatus: e.target.value,
-                              },
-                            }))
-                          }
-                          className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
-                        >
-                          <option value="Published">Published</option>
-                          <option value="Pending">Pending</option>
-                          <option value="Withheld">Withheld</option>
-                        </select>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={savingId === rec._id}
-                          onClick={() => handleSaveBoardExam(rec._id)}
-                          className="rounded-lg bg-emerald-500 text-xs font-bold text-slate-950 hover:bg-emerald-400"
-                        >
-                          <Save className="mr-1 h-3.5 w-3.5" />
-                          <span>Save</span>
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <AdminBoardExamPanel
+          catalog={catalog}
+          availableSections={availableSections}
+          onSaved={() => fetchOverview({ silent: true })}
+          showBanner={showBanner}
+        />
       ) : activeTab === "academics" ? (
         <div className="overflow-hidden rounded-3xl border border-border/80 bg-card/90 shadow-xs">
           <div className="overflow-x-auto">
@@ -816,6 +739,67 @@ export default function AdminStudentPortalPage() {
               }
               className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
             />
+            <select
+              value={newAnn.targetFaculty}
+              onChange={(e) =>
+                setNewAnn({
+                  ...newAnn,
+                  targetFaculty: e.target.value,
+                  targetProgramme: "All",
+                  targetSemester: "All",
+                })
+              }
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+            >
+              <option value="All">All Departments</option>
+              {adminDepartments.map((dept) => (
+                <option key={dept} value={dept}>
+                  {dept}
+                </option>
+              ))}
+            </select>
+            <select
+              value={newAnn.targetProgramme}
+              onChange={(e) =>
+                setNewAnn({ ...newAnn, targetProgramme: e.target.value })
+              }
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+            >
+              <option value="All">All Programmes</option>
+              {annProgrammes.map((programme) => (
+                <option key={programme.id || programme.title} value={programme.title}>
+                  {programme.title}
+                </option>
+              ))}
+            </select>
+            <select
+              value={newAnn.targetSemester}
+              onChange={(e) =>
+                setNewAnn({ ...newAnn, targetSemester: e.target.value })
+              }
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+            >
+              <option value="All">All Semesters</option>
+              {annSemesterOptions.map((sem) => (
+                <option key={sem} value={sem}>
+                  {sem}
+                </option>
+              ))}
+            </select>
+            <select
+              value={newAnn.targetSection}
+              onChange={(e) =>
+                setNewAnn({ ...newAnn, targetSection: e.target.value })
+              }
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+            >
+              <option value="All">All Sections</option>
+              {availableSections.map((sec) => (
+                <option key={sec} value={sec}>
+                  {sec}
+                </option>
+              ))}
+            </select>
             <textarea
               required
               rows={2}
@@ -879,15 +863,110 @@ export default function AdminStudentPortalPage() {
               }
               className="rounded-xl border border-border bg-background px-3 py-2 text-xs sm:col-span-2"
             />
-            <input
-              required
-              placeholder="Course code (e.g. CS-101)"
-              value={newAssign.courseCode}
+            <select
+              value={newAssign.department}
               onChange={(e) =>
-                setNewAssign({ ...newAssign, courseCode: e.target.value })
+                setNewAssign({
+                  ...newAssign,
+                  department: e.target.value,
+                  programme: "",
+                  semester: "",
+                  subjectCode: "",
+                  courseCode: "",
+                  courseTitle: "",
+                })
               }
               className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
-            />
+            >
+              <option value="">All Departments</option>
+              {adminDepartments.map((dept) => (
+                <option key={dept} value={dept}>
+                  {dept}
+                </option>
+              ))}
+            </select>
+            <select
+              required
+              value={newAssign.programme}
+              onChange={(e) =>
+                setNewAssign({
+                  ...newAssign,
+                  programme: e.target.value,
+                  semester: "",
+                  subjectCode: "",
+                  courseCode: "",
+                  courseTitle: "",
+                })
+              }
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+            >
+              <option value="">Select Programme...</option>
+              {assignFormProgrammes.map((programme) => (
+                <option key={programme.id || programme.title} value={programme.title}>
+                  {programme.title}
+                </option>
+              ))}
+            </select>
+            <select
+              required
+              value={newAssign.semester}
+              disabled={!assignFormProgramme}
+              onChange={(e) =>
+                setNewAssign({
+                  ...newAssign,
+                  semester: e.target.value,
+                  subjectCode: "",
+                  courseCode: "",
+                  courseTitle: "",
+                })
+              }
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs disabled:opacity-50"
+            >
+              <option value="">Select Semester...</option>
+              {assignFormSemesters.map((term) => (
+                <option key={term.semester} value={term.semester}>
+                  {term.semester}
+                </option>
+              ))}
+            </select>
+            <select
+              required
+              value={newAssign.subjectCode}
+              disabled={!newAssign.semester}
+              onChange={(e) => {
+                const subject = assignFormSubjects.find(
+                  (s) => s.code === e.target.value,
+                );
+                setNewAssign({
+                  ...newAssign,
+                  subjectCode: e.target.value,
+                  courseCode: subject?.code || e.target.value,
+                  courseTitle: subject?.title || "",
+                });
+              }}
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs disabled:opacity-50"
+            >
+              <option value="">Select Subject...</option>
+              {assignFormSubjects.map((subject) => (
+                <option key={subject.code} value={subject.code}>
+                  {subject.code} — {subject.title}
+                </option>
+              ))}
+            </select>
+            <select
+              value={newAssign.section}
+              onChange={(e) =>
+                setNewAssign({ ...newAssign, section: e.target.value })
+              }
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+            >
+              <option value="">All Sections</option>
+              {availableSections.map((sec) => (
+                <option key={sec} value={sec}>
+                  {sec}
+                </option>
+              ))}
+            </select>
             <input
               required
               type="date"

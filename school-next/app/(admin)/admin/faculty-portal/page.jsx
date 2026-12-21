@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { API_BASE_URL, getStoredToken } from "@/lib/authSession";
+import { API_BASE_URL } from "@/lib/authSession";
 import { Button } from "@/components/ui/button";
 import {
   Loader2,
@@ -90,11 +90,7 @@ function mergeWithDefaults(incoming = {}) {
 }
 
 function getAuthHeaders() {
-  const token = getStoredToken();
-  return {
-    "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+  return { "Content-Type": "application/json" };
 }
 
 function Field({
@@ -147,6 +143,7 @@ export default function AdminFacultyPortalPage() {
       try {
         const res = await fetch(`${API_BASE_URL}/admin/faculty-portal/cms`, {
           cache: "no-store",
+          credentials: "include",
           headers: getAuthHeaders(),
         });
         const json = await res.json();
@@ -186,6 +183,7 @@ export default function AdminFacultyPortalPage() {
     try {
       const res = await fetch(`${API_BASE_URL}/admin/faculty-portal/cms`, {
         method: "PUT",
+        credentials: "include",
         headers: getAuthHeaders(),
         body: JSON.stringify({ data: form }),
       });

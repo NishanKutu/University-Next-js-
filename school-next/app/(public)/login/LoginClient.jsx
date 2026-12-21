@@ -101,6 +101,7 @@ export default function LoginClient({ settings = {} }) {
     try {
       const res = await fetch(`${API_BASE_URL}/auth/login`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email: email.trim(),
@@ -115,7 +116,7 @@ export default function LoginClient({ settings = {} }) {
         throw new Error(json?.message || "Invalid email or password.");
       }
 
-      saveAuthSession({ token: json.token, user: json.user });
+      saveAuthSession({ user: json.user });
 
       const redirectTarget =
         searchParams.get("redirect") ||

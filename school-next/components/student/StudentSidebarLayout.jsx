@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { useStudentPortal } from "@/lib/useStudentPortal";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
-import { clearAuthSession } from "@/lib/authSession";
+import { logoutSession } from "@/lib/authSession";
 import {
   GraduationCap,
   BookOpen,
@@ -82,8 +82,8 @@ export default function StudentSidebarLayout({ children }) {
     }
   }, [currentUserRaw]);
 
-  const handleLogout = () => {
-    clearAuthSession();
+  const handleLogout = async () => {
+    await logoutSession();
     router.push("/login?role=student");
     router.refresh();
   };

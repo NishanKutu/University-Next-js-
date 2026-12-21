@@ -3,7 +3,15 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useFacultyPortal } from "@/lib/useFacultyPortal";
-import { clearAuthSession } from "@/lib/authSession";
+import { logoutSession } from "@/lib/authSession";
+import {
+  getProgrammes,
+  getSemesters,
+  getSubjects,
+  getSemesterOptions,
+  normalizeKey,
+} from "@/lib/academicCascade";
+import FacultyAcademicsPanel from "@/components/faculty/FacultyAcademicsPanel";
 import { Button } from "@/components/ui/button";
 import {
   Building2,
@@ -30,9 +38,12 @@ const DEFAULT_SECTIONS = ["Section A", "Section B", "Section C", "Section D"];
 
 const EMPTY_ASSIGN_FORM = {
   title: "",
+  programme: "",
+  semester: "",
+  section: "",
+  subjectCode: "",
   courseCode: "",
   courseTitle: "",
-  semester: "Semester 1",
   dueDate: "",
   maxMarks: 100,
   description: "",
@@ -42,23 +53,11 @@ const EMPTY_ANN_FORM = {
   title: "",
   summary: "",
   category: "Academic Notice",
+  targetProgramme: "All",
   targetSemester: "All",
+  targetSection: "All",
   deadlineDate: "",
   pinned: false,
-};
-
-const EMPTY_REC_FORM = {
-  studentId: "",
-  semester: "Semester 1",
-  section: "",
-  courseCode: "",
-  courseTitle: "",
-  credits: 3,
-  attendedClasses: "",
-  totalClasses: "",
-  hasPractical: false,
-  internalMarks: "",
-  practicalMarks: "",
 };
 
 export default function FacultyDashboardPage() {
@@ -74,7 +73,7 @@ export default function FacultyDashboardPage() {
     createAnnouncement,
     updateAnnouncement,
     deleteAnnouncement,
-    saveAcademicRecord,
+    refetch,
   } = useFacultyPortal();
 
   const [activeTab, setActiveTab] = React.useState("assignments");
@@ -85,26 +84,21 @@ export default function FacultyDashboardPage() {
   const [editingAssignmentId, setEditingAssignmentId] = React.useState(null);
   const [editingAnnouncementId, setEditingAnnouncementId] =
     React.useState(null);
-  const [editingRecordId, setEditingRecordId] = React.useState(null);
 
   // Forms
   const [assignForm, setAssignForm] = React.useState(EMPTY_ASSIGN_FORM);
   const [gradeInputs, setGradeInputs] = React.useState({});
   const [annForm, setAnnForm] = React.useState(EMPTY_ANN_FORM);
-  const [recForm, setRecForm] = React.useState(EMPTY_REC_FORM);
-
-  // Attendance & Marks table filters
-  const [filterCourse, setFilterCourse] = React.useState("");
-  const [filterSection, setFilterSection] = React.useState("");
 
   const showBanner = (type, text) => {
     setBanner({ type, text });
     setTimeout(() => setBanner({ type: "", text: "" }), 4500);
   };
 
-  const handleLogout = () => {
-    clearAuthSession();
+  const handleLogout = async () => {
+    await logoutSession();
     router.replace("/login");
+    router.refresh();
   };
 
   if (loading) {
@@ -138,33 +132,14 @@ export default function FacultyDashboardPage() {
   const announcements = data?.announcements || [];
   const academicRecords = data?.academicRecords || [];
 
-  // Build unique Course dropdown options from CMS courses, assignments & existing records
-  const courseOptionMap = new Map();
-  (data?.courses || []).forEach((c) => {
-    const code = (c.code || c.courseCode || "").trim();
-    const title = (c.title || c.name || "").trim();
-    if (code) {
-      courseOptionMap.set(code, { code, title: title || code });
-    } else if (title) {
-      courseOptionMap.set(title, { code: title, title });
-    }
-  });
-  assignments.forEach((a) => {
-    const code = (a.courseCode || "").trim();
-    if (code && !courseOptionMap.has(code)) {
-      courseOptionMap.set(code, { code, title: a.courseTitle || code });
-    }
-  });
-  academicRecords.forEach((r) => {
-    const code = (r.courseCode || "").trim();
-    if (code && !courseOptionMap.has(code)) {
-      courseOptionMap.set(code, { code, title: r.courseTitle || code });
-    }
-  });
-  const courseOptions = Array.from(courseOptionMap.values());
+  const catalog = data?.catalog || {};
 
-  // Build unique Section dropdown options
-  const sectionSet = new Set(DEFAULT_SECTIONS);
+  // Build unique Section dropdown options from Admin-configured list + existing records
+  const configuredSections =
+    Array.isArray(data?.availableSections) && data.availableSections.length > 0
+      ? data.availableSections
+      : DEFAULT_SECTIONS;
+  const sectionSet = new Set(configuredSections);
   students.forEach((s) => {
     if (s.section && s.section.trim()) sectionSet.add(s.section.trim());
   });
@@ -173,22 +148,17 @@ export default function FacultyDashboardPage() {
   });
   const sectionOptions = Array.from(sectionSet);
 
-  // Filter student dropdown in Attendance & Marks form by selected section (if any)
-  const formStudents = students.filter((s) => {
-    if (!recForm.section) return true;
-    if (!s.section) return true; // Keep students without a section field visible
-    return s.section.toLowerCase() === recForm.section.toLowerCase();
-  });
+  // CMS cascade options for assignment & announcement forms
+  const assignProgrammes = getProgrammes(catalog, profile.department);
+  const assignProgramme =
+    assignProgrammes.find(
+      (p) => normalizeKey(p.title) === normalizeKey(assignForm.programme),
+    ) || null;
+  const assignSemesters = getSemesters(assignProgramme);
+  const assignSubjects = getSubjects(assignProgramme, assignForm.semester);
 
-  // Filter Attendance & Marks table by selected course/section
-  const filteredAcademicRecords = academicRecords.filter((rec) => {
-    const stu = students.find((s) => String(s._id) === String(rec.studentId));
-    const recSection = (rec.section || stu?.section || "").toLowerCase();
-    const matchesCourse = !filterCourse || rec.courseCode === filterCourse;
-    const matchesSection =
-      !filterSection || recSection === filterSection.toLowerCase();
-    return matchesCourse && matchesSection;
-  });
+  const annProgrammes = getProgrammes(catalog, profile.department);
+  const annSemesterOptions = getSemesterOptions(catalog, profile.department);
 
   const tabs = [
     {
@@ -213,9 +183,12 @@ export default function FacultyDashboardPage() {
     setEditingAssignmentId(item._id);
     setAssignForm({
       title: item.title || "",
+      programme: item.programme || "",
+      semester: item.semester || "",
+      section: item.section || "",
+      subjectCode: item.subjectCode || item.courseCode || "",
       courseCode: item.courseCode || "",
       courseTitle: item.courseTitle || "",
-      semester: item.semester || "Semester 1",
       dueDate: item.dueDate
         ? new Date(item.dueDate).toISOString().slice(0, 10)
         : "",
@@ -227,6 +200,13 @@ export default function FacultyDashboardPage() {
 
   const handleSaveAssignment = async (e) => {
     e.preventDefault();
+    if (!assignForm.courseCode || !assignForm.courseTitle || !assignForm.semester) {
+      showBanner(
+        "error",
+        "Select programme, semester, and subject from the CMS catalog.",
+      );
+      return;
+    }
     setBusy(true);
     try {
       const payload = { ...assignForm, faculty: profile.department };
@@ -266,7 +246,9 @@ export default function FacultyDashboardPage() {
       title: ann.title || "",
       summary: ann.summary || "",
       category: ann.category || "Academic Notice",
+      targetProgramme: ann.targetProgramme || "All",
       targetSemester: ann.targetSemester || "All",
+      targetSection: ann.targetSection || "All",
       deadlineDate: ann.deadlineDate
         ? new Date(ann.deadlineDate).toISOString().slice(0, 10)
         : "",
@@ -286,49 +268,6 @@ export default function FacultyDashboardPage() {
       setAnnForm(EMPTY_ANN_FORM);
       setEditingAnnouncementId(null);
       showBanner("success", res.message || "Announcement saved.");
-    } catch (err) {
-      showBanner("error", err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // Academic record handlers
-  const handleCourseSelectChange = (code) => {
-    const match = courseOptions.find((c) => c.code === code);
-    setRecForm((p) => ({
-      ...p,
-      courseCode: code,
-      courseTitle: match ? match.title : p.courseTitle,
-    }));
-  };
-
-  const handleStartEditRecord = (rec) => {
-    setEditingRecordId(rec._id);
-    setRecForm({
-      studentId: String(rec.studentId || ""),
-      semester: rec.semester || "Semester 1",
-      section: rec.section || "",
-      courseCode: rec.courseCode || "",
-      courseTitle: rec.courseTitle || "",
-      credits: rec.credits ?? 3,
-      attendedClasses: rec.attendedClasses ?? "",
-      totalClasses: rec.totalClasses ?? "",
-      hasPractical: Boolean(rec.hasPractical),
-      internalMarks: rec.internalMarks ?? "",
-      practicalMarks: rec.practicalMarks ?? "",
-    });
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
-  const handleSaveRecord = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const res = await saveAcademicRecord(recForm);
-      setRecForm(EMPTY_REC_FORM);
-      setEditingRecordId(null);
-      showBanner("success", res.message || "Attendance & marks saved.");
     } catch (err) {
       showBanner("error", err.message);
     } finally {
@@ -517,33 +456,87 @@ export default function FacultyDashboardPage() {
                 }
                 className="rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
               />
-              <input
-                required
-                placeholder="Course Code (e.g. CS-201)"
-                value={assignForm.courseCode}
+              <select
+                value={assignForm.programme}
                 onChange={(e) =>
-                  setAssignForm((p) => ({ ...p, courseCode: e.target.value }))
+                  setAssignForm((p) => ({
+                    ...p,
+                    programme: e.target.value,
+                    semester: "",
+                    subjectCode: "",
+                    courseCode: "",
+                    courseTitle: "",
+                  }))
                 }
                 className="rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
-              />
-              <input
+              >
+                <option value="">Select Programme...</option>
+                {assignProgrammes.map((programme) => (
+                  <option key={programme.id || programme.title} value={programme.title}>
+                    {programme.title}
+                  </option>
+                ))}
+              </select>
+              <select
                 required
-                placeholder="Course Title"
-                value={assignForm.courseTitle}
-                onChange={(e) =>
-                  setAssignForm((p) => ({ ...p, courseTitle: e.target.value }))
-                }
-                className="rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
-              />
-              <input
-                required
-                placeholder="Semester (e.g. Semester 1)"
                 value={assignForm.semester}
+                disabled={!assignProgramme}
                 onChange={(e) =>
-                  setAssignForm((p) => ({ ...p, semester: e.target.value }))
+                  setAssignForm((p) => ({
+                    ...p,
+                    semester: e.target.value,
+                    subjectCode: "",
+                    courseCode: "",
+                    courseTitle: "",
+                  }))
+                }
+                className="rounded-xl border border-border/80 bg-background px-3 py-2 text-xs disabled:opacity-50"
+              >
+                <option value="">Select Semester...</option>
+                {assignSemesters.map((term) => (
+                  <option key={term.semester} value={term.semester}>
+                    {term.semester}
+                  </option>
+                ))}
+              </select>
+              <select
+                required
+                value={assignForm.subjectCode}
+                disabled={!assignForm.semester}
+                onChange={(e) => {
+                  const subject = assignSubjects.find(
+                    (s) => s.code === e.target.value,
+                  );
+                  setAssignForm((p) => ({
+                    ...p,
+                    subjectCode: e.target.value,
+                    courseCode: subject?.code || e.target.value,
+                    courseTitle: subject?.title || "",
+                  }));
+                }}
+                className="rounded-xl border border-border/80 bg-background px-3 py-2 text-xs disabled:opacity-50"
+              >
+                <option value="">Select Subject...</option>
+                {assignSubjects.map((subject) => (
+                  <option key={subject.code} value={subject.code}>
+                    {subject.code} — {subject.title}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={assignForm.section}
+                onChange={(e) =>
+                  setAssignForm((p) => ({ ...p, section: e.target.value }))
                 }
                 className="rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
-              />
+              >
+                <option value="">All Sections</option>
+                {sectionOptions.map((sec) => (
+                  <option key={sec} value={sec}>
+                    {sec}
+                  </option>
+                ))}
+              </select>
               <input
                 required
                 type="date"
@@ -662,7 +655,7 @@ export default function FacultyDashboardPage() {
                               {sub.status}
                             </span>
                             <a
-                              href={sub.pdfUrl}
+                              href={`/api/upload/submissions/${sub._id}/file`}
                               target="_blank"
                               rel="noreferrer"
                               className="inline-flex items-center gap-1 font-bold text-sky-600 hover:underline dark:text-sky-400"
@@ -735,388 +728,16 @@ export default function FacultyDashboardPage() {
         </div>
       )}
 
-      {/* TAB 2: Attendance & Internal Marks (50% capped) */}
+      {/* TAB 2: Attendance & Internal Marks (CMS cascade) */}
       {activeTab === "academics" && (
-        <div className="space-y-6">
-          <form
-            onSubmit={handleSaveRecord}
-            className="space-y-4 rounded-3xl border border-border/80 bg-card/90 p-6 shadow-xs"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-extrabold text-foreground">
-                  {editingRecordId
-                    ? acadCms.editHeading || "Edit Student Attendance & Marks"
-                    : acadCms.createHeading ||
-                      "Record / Update Student Attendance & Marks"}
-                </h2>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  {acadCms.internalHint ||
-                    "Internal evaluation is capped at 50% (25% Theory + 25% Practical if applicable, or 50% Theory only)."}
-                </p>
-              </div>
-              {editingRecordId && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setEditingRecordId(null);
-                    setRecForm(EMPTY_REC_FORM);
-                  }}
-                  className="text-xs text-muted-foreground"
-                >
-                  <X className="mr-1 h-3.5 w-3.5" />
-                  Cancel Edit
-                </Button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {/* Course Dropdown */}
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-muted-foreground">
-                  {acadCms.courseLabel || "Course"}
-                </label>
-                <select
-                  value={
-                    courseOptions.some((c) => c.code === recForm.courseCode)
-                      ? recForm.courseCode
-                      : ""
-                  }
-                  onChange={(e) => handleCourseSelectChange(e.target.value)}
-                  className="w-full rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
-                >
-                  <option value="">
-                    {acadCms.coursePlaceholder || "Select Course..."}
-                  </option>
-                  {courseOptions.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.code} — {c.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Section Dropdown */}
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-muted-foreground">
-                  {acadCms.sectionLabel || "Section"}
-                </label>
-                <select
-                  value={recForm.section}
-                  onChange={(e) =>
-                    setRecForm((p) => ({
-                      ...p,
-                      section: e.target.value,
-                    }))
-                  }
-                  className="w-full rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
-                >
-                  <option value="">
-                    {acadCms.sectionPlaceholder || "Select Section..."}
-                  </option>
-                  {sectionOptions.map((sec) => (
-                    <option key={sec} value={sec}>
-                      {sec}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Student Dropdown */}
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-muted-foreground">
-                  Student
-                </label>
-                <select
-                  required
-                  value={recForm.studentId}
-                  onChange={(e) => {
-                    const chosen = students.find(
-                      (s) => s._id === e.target.value,
-                    );
-                    setRecForm((p) => ({
-                      ...p,
-                      studentId: e.target.value,
-                      semester: chosen?.semester || p.semester,
-                      section: chosen?.section || p.section,
-                    }));
-                  }}
-                  className="w-full rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
-                >
-                  <option value="">Select Student...</option>
-                  {formStudents.map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {s.name} ({s.registrationCode || s.email})
-                      {s.section ? ` — ${s.section}` : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-muted-foreground">
-                  Semester
-                </label>
-                <input
-                  required
-                  placeholder="e.g. Semester 1"
-                  value={recForm.semester}
-                  onChange={(e) =>
-                    setRecForm((p) => ({ ...p, semester: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-muted-foreground">
-                  Course Code
-                </label>
-                <input
-                  required
-                  placeholder="e.g. MOD-101"
-                  value={recForm.courseCode}
-                  onChange={(e) =>
-                    setRecForm((p) => ({ ...p, courseCode: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-muted-foreground">
-                  Course Title
-                </label>
-                <input
-                  required
-                  placeholder="e.g. Data Structures"
-                  value={recForm.courseTitle}
-                  onChange={(e) =>
-                    setRecForm((p) => ({ ...p, courseTitle: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-muted-foreground">
-                  Attended Classes
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  placeholder="e.g. 22"
-                  value={recForm.attendedClasses}
-                  onChange={(e) =>
-                    setRecForm((p) => ({
-                      ...p,
-                      attendedClasses: e.target.value,
-                    }))
-                  }
-                  className="w-full rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-muted-foreground">
-                  Total Classes Held
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  placeholder="e.g. 26"
-                  value={recForm.totalClasses}
-                  onChange={(e) =>
-                    setRecForm((p) => ({ ...p, totalClasses: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-muted-foreground">
-                  Theory Internal (0–100)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  placeholder="0 to 100"
-                  value={recForm.internalMarks}
-                  onChange={(e) =>
-                    setRecForm((p) => ({ ...p, internalMarks: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="flex items-center gap-2 text-[11px] font-semibold text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={recForm.hasPractical}
-                    onChange={(e) =>
-                      setRecForm((p) => ({
-                        ...p,
-                        hasPractical: e.target.checked,
-                      }))
-                    }
-                  />
-                  <span>Has Practical (0–100)</span>
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  disabled={!recForm.hasPractical}
-                  placeholder="0 to 100"
-                  value={recForm.practicalMarks}
-                  onChange={(e) =>
-                    setRecForm((p) => ({
-                      ...p,
-                      practicalMarks: e.target.value,
-                    }))
-                  }
-                  className="w-full rounded-xl border border-border/80 bg-background px-3 py-2 text-xs disabled:opacity-50"
-                />
-              </div>
-            </div>
-
-            <Button
-              type="submit"
-              disabled={busy}
-              className="rounded-xl bg-emerald-500 text-xs font-bold text-slate-950 hover:bg-emerald-400"
-            >
-              {editingRecordId
-                ? acadCms.updateButton || "Update Academic Record"
-                : acadCms.saveButton || "Save Academic Record"}
-            </Button>
-          </form>
-
-          {/* Table Filter Bar */}
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              value={filterCourse}
-              onChange={(e) => setFilterCourse(e.target.value)}
-              className="rounded-xl border border-border/80 bg-card/90 px-3 py-2 text-xs text-foreground"
-            >
-              <option value="">All Courses</option>
-              {courseOptions.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code} — {c.title}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={filterSection}
-              onChange={(e) => setFilterSection(e.target.value)}
-              className="rounded-xl border border-border/80 bg-card/90 px-3 py-2 text-xs text-foreground"
-            >
-              <option value="">All Sections</option>
-              {sectionOptions.map((sec) => (
-                <option key={sec} value={sec}>
-                  {sec}
-                </option>
-              ))}
-            </select>
-
-            {(filterCourse || filterSection) && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setFilterCourse("");
-                  setFilterSection("");
-                }}
-                className="text-xs text-muted-foreground"
-              >
-                Clear Filters
-              </Button>
-            )}
-          </div>
-
-          <div className="overflow-hidden rounded-3xl border border-border/80 bg-card/90 shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-border/70 bg-background/60 text-[11px] font-bold text-muted-foreground uppercase">
-                  <tr>
-                    <th className="px-4 py-3">Student</th>
-                    <th className="px-4 py-3">Section</th>
-                    <th className="px-4 py-3">Course</th>
-                    <th className="px-4 py-3">Attendance</th>
-                    <th className="px-4 py-3">Internal (out of 50)</th>
-                    <th className="px-4 py-3">Grade</th>
-                    <th className="px-4 py-3 text-right">Edit</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/60">
-                  {filteredAcademicRecords.map((rec) => {
-                    const stu = students.find(
-                      (s) => String(s._id) === String(rec.studentId),
-                    );
-                    const pct =
-                      rec.totalClasses > 0
-                        ? Math.round(
-                            (rec.attendedClasses / rec.totalClasses) * 100,
-                          )
-                        : 0;
-                    return (
-                      <tr key={rec._id}>
-                        <td className="px-4 py-3 font-semibold">
-                          {stu?.name || "Student"}
-                        </td>
-                        <td className="px-4 py-3 text-muted-foreground">
-                          {rec.section || stu?.section || "—"}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                            {rec.courseCode}
-                          </span>{" "}
-                          {rec.courseTitle}
-                        </td>
-                        <td className="px-4 py-3">
-                          {rec.attendedClasses}/{rec.totalClasses} ({pct}%)
-                        </td>
-                        <td className="px-4 py-3 font-mono">
-                          {rec.totalInternalMarks ?? rec.internalMarks} / 50
-                        </td>
-                        <td className="px-4 py-3 font-mono font-bold">
-                          {rec.letterGrade}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleStartEditRecord(rec)}
-                            className="text-muted-foreground hover:text-foreground"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {filteredAcademicRecords.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan={7}
-                        className="px-4 py-8 text-center text-xs text-muted-foreground"
-                      >
-                        No attendance or marks records match the selected course
-                        / section.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <FacultyAcademicsPanel
+          catalog={catalog}
+          availableSections={data?.availableSections || []}
+          academicsCms={acadCms}
+          profile={profile}
+          onSaved={refetch}
+          showBanner={showBanner}
+        />
       )}
 
       {/* TAB 3: Announcements */}
@@ -1172,14 +793,51 @@ export default function FacultyDashboardPage() {
                 <option value="Scholarship">Scholarship</option>
                 <option value="General">General</option>
               </select>
-              <input
-                placeholder="Target Semester (All / Semester 1)"
+              <select
+                value={annForm.targetProgramme}
+                onChange={(e) =>
+                  setAnnForm((p) => ({
+                    ...p,
+                    targetProgramme: e.target.value,
+                  }))
+                }
+                className="rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
+              >
+                <option value="All">All Programmes</option>
+                {annProgrammes.map((programme) => (
+                  <option key={programme.id || programme.title} value={programme.title}>
+                    {programme.title}
+                  </option>
+                ))}
+              </select>
+              <select
                 value={annForm.targetSemester}
                 onChange={(e) =>
                   setAnnForm((p) => ({ ...p, targetSemester: e.target.value }))
                 }
                 className="rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
-              />
+              >
+                <option value="All">All Semesters</option>
+                {annSemesterOptions.map((sem) => (
+                  <option key={sem} value={sem}>
+                    {sem}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={annForm.targetSection}
+                onChange={(e) =>
+                  setAnnForm((p) => ({ ...p, targetSection: e.target.value }))
+                }
+                className="rounded-xl border border-border/80 bg-background px-3 py-2 text-xs"
+              >
+                <option value="All">All Sections</option>
+                {sectionOptions.map((sec) => (
+                  <option key={sec} value={sec}>
+                    {sec}
+                  </option>
+                ))}
+              </select>
               <textarea
                 required
                 rows={2}

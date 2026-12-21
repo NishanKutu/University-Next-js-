@@ -158,6 +158,7 @@ export default function SignupClient({
     try {
       const res = await fetch(`${API_BASE_URL}/auth/register`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
@@ -180,7 +181,7 @@ export default function SignupClient({
         throw new Error(json?.message || "Registration failed.");
       }
 
-      saveAuthSession({ token: json.token, user: json.user });
+      saveAuthSession({ user: json.user });
 
       const destination = ROLE_DESTINATIONS[json.user?.role] || "/";
       router.push(destination);

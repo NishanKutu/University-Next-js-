@@ -148,7 +148,14 @@ export default function StudentAnnouncementsPage() {
                       </span>
 
                       <span className="text-[11px] text-muted-foreground">
-                        Audience: {item.targetFaculty} ({item.targetSemester})
+                        Audience: {item.targetFaculty}
+                        {item.targetProgramme && item.targetProgramme !== "All"
+                          ? ` • ${item.targetProgramme}`
+                          : ""}
+                        {item.targetSection && item.targetSection !== "All"
+                          ? ` • ${item.targetSection}`
+                          : ""}{" "}
+                        ({item.targetSemester})
                       </span>
                     </div>
 

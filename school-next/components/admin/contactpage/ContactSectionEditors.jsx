@@ -857,7 +857,8 @@ export function ContactInquiriesInbox({
               ([k]) =>
                 !["_id", "__v", "status", "createdAt", "updatedAt"].includes(k),
             );
-            const isResolved = item.status === "resolved";
+            const statusLower = String(item.status || "new").toLowerCase();
+            const isResolved = statusLower === "resolved";
 
             return (
               <div
@@ -889,12 +890,13 @@ export function ContactInquiriesInbox({
 
                   <div className="flex items-center gap-2">
                     <select
-                      value={item.status || "new"}
+                      value={statusLower}
                       onChange={(e) => onStatusChange(item._id, e.target.value)}
                       className="rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground"
                     >
                       <option value="new">New</option>
                       <option value="reviewed">Reviewed</option>
+                      <option value="replied">Replied</option>
                       <option value="resolved">Resolved</option>
                     </select>
 

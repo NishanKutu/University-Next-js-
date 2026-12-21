@@ -15,13 +15,31 @@ export default function StudentBoardExamsPage() {
     [data?.academicRecords],
   );
 
+  const catalogSemesters = React.useMemo(() => {
+    const programmes = data?.catalog?.programmes || [];
+    const enrolled = String(profile.programme || "").trim().toLowerCase();
+    const match =
+      programmes.find(
+        (p) => String(p.title || "").trim().toLowerCase() === enrolled,
+      ) ||
+      programmes.find(
+        (p) =>
+          enrolled && String(p.title || "").toLowerCase().includes(enrolled),
+      );
+    const list = match
+      ? match.semesters || []
+      : programmes.flatMap((p) => p.semesters || []);
+    return list.map((s) => s.semester).filter(Boolean);
+  }, [data?.catalog, profile.programme]);
+
   const semesters = React.useMemo(() => {
     const set = new Set(["All"]);
+    catalogSemesters.forEach((sem) => set.add(sem));
     records.forEach((r) => {
       if (r.semester) set.add(r.semester);
     });
     return Array.from(set);
-  }, [records]);
+  }, [records, catalogSemesters]);
 
   const visibleRecords = React.useMemo(() => {
     if (selectedSemester === "All") return records;
@@ -61,7 +79,7 @@ export default function StudentBoardExamsPage() {
           <strong className="text-foreground">
             {profile.programme || profile.department}
           </strong>
-          .
+          {profile.section ? ` • ${profile.section}` : ""}.
         </p>
       </div>
 

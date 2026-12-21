@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/button";
-import { API_BASE_URL, getStoredToken, getStoredUser } from "@/lib/authSession";
+import { API_BASE_URL, getStoredUser } from "@/lib/authSession";
 import { buildSemesterOptions } from "@/lib/courseDuration";
 import {
   Users,
@@ -19,6 +19,9 @@ import {
   Pencil,
   Loader2,
   AlertCircle,
+  Plus,
+  X,
+  Layers,
 } from "lucide-react";
 
 const ROLE_META = {
@@ -77,8 +80,17 @@ function getEffectiveRole(user) {
 export default function UsersManagerClient({
   departments = [],
   programs = [],
+  initialSections = ["Section A", "Section B", "Section C", "Section D"],
 }) {
   const defaultDept = departments[0] || "";
+
+  const [sections, setSections] = React.useState(() =>
+    Array.isArray(initialSections) && initialSections.length > 0
+      ? initialSections
+      : ["Section A", "Section B", "Section C", "Section D"],
+  );
+  const [newSectionName, setNewSectionName] = React.useState("");
+  const [savingSections, setSavingSections] = React.useState(false);
 
   const [users, setUsers] = React.useState([]);
   const [loading, setLoading] = React.useState(true);
@@ -93,6 +105,7 @@ export default function UsersManagerClient({
   const [department, setDepartment] = React.useState(defaultDept);
   const [programme, setProgramme] = React.useState("");
   const [semester, setSemester] = React.useState("Semester 1");
+  const [section, setSection] = React.useState("");
   const [registrationCode, setRegistrationCode] = React.useState("");
   const [designation, setDesignation] = React.useState("");
   const [creating, setCreating] = React.useState(false);
@@ -104,6 +117,7 @@ export default function UsersManagerClient({
     department: "",
     programme: "",
     semester: "Semester 1",
+    section: "",
     registrationCode: "",
     subRole: "",
   });
@@ -209,15 +223,54 @@ export default function UsersManagerClient({
     setTimeout(() => setBanner({ type: "", text: "" }), 4500);
   };
 
+  const persistSections = async (nextSections, successMsg) => {
+    setSavingSections(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/admin/faculty-portal/sections`, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sections: nextSections }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.message || "Failed to save sections.");
+      }
+      setSections(Array.isArray(json.data) ? json.data : nextSections);
+      showBanner("success", successMsg);
+    } catch (err) {
+      showBanner("error", err.message || "Could not update sections.");
+    } finally {
+      setSavingSections(false);
+    }
+  };
+
+  const handleAddSection = async (e) => {
+    e.preventDefault();
+    const trimmed = newSectionName.trim();
+    if (!trimmed) return;
+    if (sections.some((s) => s.toLowerCase() === trimmed.toLowerCase())) {
+      showBanner("error", `Section "${trimmed}" already exists.`);
+      return;
+    }
+    const next = [...sections, trimmed];
+    setNewSectionName("");
+    await persistSections(next, `Added section "${trimmed}".`);
+  };
+
+  const handleRemoveSection = async (target) => {
+    const next = sections.filter((s) => s !== target);
+    await persistSections(next, `Removed section "${target}".`);
+  };
+
   React.useEffect(() => {
     let active = true;
 
     async function loadUsers() {
       try {
-        const token = getStoredToken();
         const res = await fetch(`${API_BASE_URL}/auth/users`, {
           cache: "no-store",
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: "include",
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || !json?.success) {
@@ -250,6 +303,7 @@ export default function UsersManagerClient({
     setDepartment(defaultDept);
     setProgramme("");
     setSemester("Semester 1");
+    setSection("");
     setRegistrationCode("");
     setDesignation("");
   };
@@ -285,7 +339,6 @@ export default function UsersManagerClient({
 
     setCreating(true);
     try {
-      const token = getStoredToken();
       const payload = {
         name: name.trim(),
         email: email.trim(),
@@ -297,6 +350,7 @@ export default function UsersManagerClient({
             : department.trim() || "Administration",
         programme: role === "student" ? effectiveProgramme : "",
         semester: role === "student" ? effectiveSemester : "",
+        section: role === "student" ? section.trim() : "",
         registrationCode: registrationCode.trim(),
         subRole:
           role === "student"
@@ -311,10 +365,8 @@ export default function UsersManagerClient({
 
       const res = await fetch(`${API_BASE_URL}/auth/users`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const json = await res.json().catch(() => ({}));
@@ -344,6 +396,7 @@ export default function UsersManagerClient({
       department: user.department || defaultDept,
       programme: user.programme || "",
       semester: user.semester || "Semester 1",
+      section: user.section || "",
       registrationCode: user.registrationCode || "",
       subRole: user.subRole || "",
     });
@@ -361,13 +414,13 @@ export default function UsersManagerClient({
 
     setSavingEdit(true);
     try {
-      const token = getStoredToken();
       const payload = {
         name: editForm.name.trim(),
         department: editForm.department.trim(),
         registrationCode: editForm.registrationCode.trim(),
         programme: targetRole === "student" ? editEffectiveProgramme : "",
         semester: targetRole === "student" ? editEffectiveSemester : "",
+        section: targetRole === "student" ? editForm.section.trim() : "",
         subRole:
           targetRole === "student"
             ? `${editEffectiveProgramme} • ${editEffectiveSemester}`
@@ -376,10 +429,8 @@ export default function UsersManagerClient({
 
       const res = await fetch(`${API_BASE_URL}/auth/users/${editTarget._id}`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const json = await res.json().catch(() => ({}));
@@ -404,13 +455,10 @@ export default function UsersManagerClient({
 
   const handleToggleActive = async (user) => {
     try {
-      const token = getStoredToken();
       const res = await fetch(`${API_BASE_URL}/auth/users/${user._id}`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ active: !user.active }),
       });
       const json = await res.json().catch(() => ({}));
@@ -429,13 +477,10 @@ export default function UsersManagerClient({
 
   const handleRoleChange = async (user, nextRole) => {
     try {
-      const token = getStoredToken();
       const res = await fetch(`${API_BASE_URL}/auth/users/${user._id}`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ role: nextRole }),
       });
       const json = await res.json().catch(() => ({}));
@@ -457,13 +502,10 @@ export default function UsersManagerClient({
     }
 
     try {
-      const token = getStoredToken();
       const res = await fetch(`${API_BASE_URL}/auth/users/${resetTarget._id}`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: newPassword }),
       });
       const json = await res.json().catch(() => ({}));
@@ -487,10 +529,9 @@ export default function UsersManagerClient({
     }
 
     try {
-      const token = getStoredToken();
       const res = await fetch(`${API_BASE_URL}/auth/users/${user._id}`, {
         method: "DELETE",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: "include",
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json?.success) {
@@ -526,6 +567,7 @@ export default function UsersManagerClient({
         u.email?.toLowerCase().includes(q) ||
         u.department?.toLowerCase().includes(q) ||
         u.programme?.toLowerCase().includes(q) ||
+        u.section?.toLowerCase().includes(q) ||
         u.registrationCode?.toLowerCase().includes(q)
       );
     });
@@ -569,6 +611,74 @@ export default function UsersManagerClient({
           <span>{banner.text}</span>
         </div>
       )}
+
+      {/* Manage Academic Sections Card */}
+      <div className="rounded-3xl border border-border/80 bg-card/90 p-5 shadow-xs sm:p-6">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+          <div>
+            <div className="flex items-center gap-2">
+              <Layers className="h-4 w-4 text-amber-500" />
+              <h2 className="text-sm font-bold text-foreground">
+                Manage Academic Sections
+              </h2>
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Add or remove sections available in student assignment dropdowns
+              and Faculty Portal filters. Removing a section does not erase
+              existing student records.
+            </p>
+          </div>
+
+          <form
+            onSubmit={handleAddSection}
+            className="flex w-full items-center gap-2 sm:w-auto"
+          >
+            <input
+              type="text"
+              placeholder="e.g. Section E or Morning A"
+              value={newSectionName}
+              onChange={(e) => setNewSectionName(e.target.value)}
+              className="w-full rounded-xl border border-border/80 bg-background/90 px-3 py-2 text-xs text-foreground focus:border-amber-500 focus:outline-none sm:w-56"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              disabled={savingSections || !newSectionName.trim()}
+              className="shrink-0 rounded-xl bg-amber-500 px-4 text-xs font-bold text-slate-950 hover:bg-amber-400"
+            >
+              <Plus className="mr-1 h-3.5 w-3.5" />
+              <span>Add</span>
+            </Button>
+          </form>
+        </div>
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          {sections.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No sections configured yet. Add one above.
+            </p>
+          ) : (
+            sections.map((sec) => (
+              <span
+                key={sec}
+                className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-background/80 px-3 py-1 text-xs font-semibold text-foreground"
+              >
+                <span>{sec}</span>
+                <button
+                  type="button"
+                  disabled={savingSections}
+                  onClick={() => handleRemoveSection(sec)}
+                  aria-label={`Remove ${sec}`}
+                  title={`Remove ${sec}`}
+                  className="cursor-pointer rounded-full p-0.5 text-muted-foreground transition hover:bg-destructive/15 hover:text-destructive disabled:opacity-40"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))
+          )}
+        </div>
+      </div>
 
       {/* Provision New Account Form */}
       <form
@@ -750,6 +860,24 @@ export default function UsersManagerClient({
                   {semesterOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  Section
+                </label>
+                <select
+                  value={section}
+                  onChange={(e) => setSection(e.target.value)}
+                  className="w-full rounded-xl border border-border/80 bg-background/90 px-3 py-2 text-xs font-medium text-foreground focus:border-amber-500 focus:outline-none"
+                >
+                  <option value="">Unassigned</option>
+                  {sections.map((sec) => (
+                    <option key={sec} value={sec}>
+                      {sec}
                     </option>
                   ))}
                 </select>
@@ -982,6 +1110,34 @@ export default function UsersManagerClient({
                     ))}
                   </select>
                 </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-foreground">
+                    Section
+                  </label>
+                  <select
+                    value={editForm.section}
+                    onChange={(e) =>
+                      setEditForm((prev) => ({
+                        ...prev,
+                        section: e.target.value,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-border/80 bg-background px-3 py-2 text-xs font-medium text-foreground focus:border-amber-500 focus:outline-none"
+                  >
+                    <option value="">Unassigned</option>
+                    {Array.from(
+                      new Set([
+                        ...sections,
+                        ...(editForm.section ? [editForm.section] : []),
+                      ]),
+                    ).map((sec) => (
+                      <option key={sec} value={sec}>
+                        {sec}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </>
             ) : (
               <div>
@@ -1168,7 +1324,7 @@ export default function UsersManagerClient({
                         </p>
                         <p className="text-[11px] text-muted-foreground">
                           {effRole === "student" && user.programme
-                            ? `${user.programme} • ${user.semester || "Semester 1"}`
+                            ? `${user.programme} • ${user.semester || "Semester 1"}${user.section ? ` • ${user.section}` : ""}`
                             : user.subRole || "General"}
                         </p>
                       </td>

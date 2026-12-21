@@ -28,11 +28,7 @@ const iconMap = {
   campus: Building2,
 };
 
-const RAW_API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
-const API_BASE_URL = RAW_API_BASE.endsWith("/api")
-  ? RAW_API_BASE
-  : `${RAW_API_BASE}/api`;
+const API_BASE_URL = "/api";
 
 export default function ContactFormSection({
   header = defaultContactData.header,
@@ -114,32 +110,30 @@ export default function ContactFormSection({
         await onSubmitForm(values);
         setSubmittedRefId(`INQ-${Date.now().toString().slice(-6)}`);
       } else {
-        // Attempt live Express/MongoDB submission, fallback cleanly if offline
-        try {
-          const res = await fetch(`${API_BASE_URL}/contact`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(values),
-          });
-          if (res.ok) {
-            const json = await res.json();
-            const serverId = json?.data?._id || json?.id;
-            setSubmittedRefId(
-              serverId
-                ? `INQ-${String(serverId).slice(-6).toUpperCase()}`
-                : `INQ-${Date.now().toString().slice(-6)}`,
-            );
-          } else {
-            throw new Error("Server returned non-OK status");
-          }
-        } catch {
-          await new Promise((resolve) => setTimeout(resolve, 450));
-          setSubmittedRefId(`INQ-${Date.now().toString().slice(-6)}`);
+        const res = await fetch(`${API_BASE_URL}/contact`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(values),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json?.success) {
+          throw new Error(
+            json?.message ||
+              "Unable to submit inquiry right now. Please try again.",
+          );
         }
+        const serverId = json?.data?._id || json?.id;
+        setSubmittedRefId(
+          serverId
+            ? `INQ-${String(serverId).slice(-6).toUpperCase()}`
+            : `INQ-${Date.now().toString().slice(-6)}`,
+        );
       }
       setValues(buildInitialValues());
-    } catch {
-      setErrorMsg("Unable to send inquiry right now. Please try again.");
+    } catch (err) {
+      setErrorMsg(
+        err?.message || "Unable to send inquiry right now. Please try again.",
+      );
     } finally {
       setSubmitting(false);
     }
