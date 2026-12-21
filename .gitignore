@@ -1,0 +1,16 @@
+# Environment & Secrets (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+
+# Dependencies & Build Outputs
+node_modules/
+.next/
+out/
+build/
+coverage/
+
+# OS & Logs
+.DS_Store
+*.log
