@@ -28,6 +28,18 @@ export function matchesScope(targetVal = "All", scopedVal = "") {
   );
 }
 
+// Section matching. Empty / "All" / "General" targets match every student.
+// A section-specific target does NOT match a student with no section.
+export function matchesSectionScope(targetVal = "All", scopedVal = "") {
+  const target = normalizeText(targetVal);
+  if (!target || target === "all" || target === "general") return true;
+  const current = normalizeText(scopedVal);
+  if (!current) return false;
+  return (
+    current === target || current.includes(target) || target.includes(current)
+  );
+}
+
 // Stable subject code derived from a CMS module title (modules have no code field).
 // Example: "Data Structures" -> "DAST", "Mathematics" -> "MATHEMA".
 function deriveSubjectCode(title) {
@@ -260,7 +272,7 @@ export function findProgramme(courses = [], { department = "", programme = "" } 
 
 // Subjects for a programme (optionally filtered by semester label).
 // Subjects come ONLY from CMS term modules.
-function getProgrammeSubjects(course, semester = "") {
+export function getProgrammeSubjects(course, semester = "") {
   if (!course) return [];
   const semesterKey = normalizeText(semester);
   const seen = new Set();

@@ -6,6 +6,8 @@ import Announcement from "../../models/student/Announcement.js";
 import AcademicRecord from "../../models/student/AcademicRecord.js";
 import {
   matchesScope,
+  matchesSectionScope,
+  findProgramme,
   getCoursesCatalog,
   buildCascadeCatalog,
 } from "../../utils/academicCatalog.js";
@@ -98,57 +100,6 @@ const DEFAULT_STUDENT_PORTAL_CMS = {
   },
 };
 
-async function ensureInitialStudentData(
-  _user,
-  department,
-  programme,
-  semester,
-) {
-  // 1. Atomic Announcement seeding (no duplicates on concurrent requests)
-  await Announcement.findOneAndUpdate(
-    { title: "End-Semester Examination Form Submission Open" },
-    {
-      $setOnInsert: {
-        title: "End-Semester Examination Form Submission Open",
-        summary:
-          "All regular and partial students must verify their enrolled subjects and submit the online exam registration form before the deadline.",
-        category: "Exam Form",
-        targetFaculty: "All",
-        targetSemester: "All",
-        deadlineDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-        ctaLabel: "View Exam Guidelines",
-        ctaLink: "/events",
-        pinned: true,
-        postedBy: "Office of Examinations",
-      },
-    },
-    { upsert: true },
-  );
-
-  // 2. Atomic Assignment seeding scoped to Department + Semester
-  const defaultTitle = `${programme || department} — Core Case Study & Architecture Report`;
-  await Assignment.findOneAndUpdate(
-    { title: defaultTitle, faculty: department, semester },
-    {
-      $setOnInsert: {
-        title: defaultTitle,
-        description: `Complete the core module assignment for ${programme || department} (${semester}) and upload your formatted PDF report.`,
-        courseCode: "CORE-101",
-        courseTitle: programme || department,
-        faculty: department,
-        semester,
-        dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-        maxMarks: 100,
-        createdByName: `${department} Faculty`,
-      },
-    },
-    { upsert: true },
-  );
-
-  // Do NOT fabricate attendance or grades for real students.
-  // AcademicRecord documents should only be created by Faculty or Administration.
-}
-
 // GET /api/student/overview
 export async function getStudentOverview(req, res, next) {
   try {
@@ -183,13 +134,10 @@ export async function getStudentOverview(req, res, next) {
 
     // Find the student's exact enrolled Programme inside CMS courses
     const enrolledCourse =
-      visibleCourses.find(
-        (c) =>
-          user.programme &&
-          String(c?.title || c?.name || "")
-            .toLowerCase()
-            .includes(user.programme.toLowerCase()),
-      ) ||
+      findProgramme(visibleCourses, {
+        department,
+        programme: user.programme || "",
+      }) ||
       visibleCourses[0] ||
       null;
 
@@ -201,13 +149,8 @@ export async function getStudentOverview(req, res, next) {
 
     const curriculumGroups = enrolledCourse?.extractedCurriculum || [];
 
-    await ensureInitialStudentData(
-      user,
-      department,
-      programme,
-      semester,
-      curriculumGroups,
-    );
+    // Do NOT auto-create announcements or assignments here.
+    // They appear only after Admin or Faculty add them.
 
     // Assignments scoped to Department + Programme + Semester + Section
     const allAssignments = await Assignment.find({}).sort({ dueDate: 1 });
@@ -216,7 +159,7 @@ export async function getStudentOverview(req, res, next) {
         matchesScope(a.faculty, department) &&
         matchesScope(a.programme, programme) &&
         matchesScope(a.semester, semester) &&
-        matchesScope(a.section, user.section || ""),
+        matchesSectionScope(a.section, user.section || ""),
     );
 
     const submissions = await Submission.find({ studentId: user._id });
@@ -237,7 +180,7 @@ export async function getStudentOverview(req, res, next) {
         matchesScope(ann.targetFaculty, department) &&
         matchesScope(ann.targetProgramme, programme) &&
         matchesScope(ann.targetSemester, semester) &&
-        matchesScope(ann.targetSection, user.section || ""),
+        matchesSectionScope(ann.targetSection, user.section || ""),
     );
 
     // Attendance & Grades

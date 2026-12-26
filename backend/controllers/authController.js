@@ -1,7 +1,9 @@
 import jwt from "jsonwebtoken";
 import User, { normalizePortalRole } from "../models/User.js";
+import PendingSignup from "../models/PendingSignup.js";
 import AuditLog from "../models/AuditLog.js";
 import { getJwtSecret } from "../middleware/authMiddleware.js";
+import { getAcademicSections } from "../utils/academicCatalog.js";
 import { escapeRegex } from "../utils/regex.js";
 
 const AUTH_COOKIE_NAME = "institutional_token";
@@ -117,7 +119,7 @@ export async function registerUser(req, res, next) {
     const cleanDept = String(department || "").trim();
     const cleanProgramme = String(programme || "").trim();
     const cleanSemester = String(semester || "Semester 1").trim();
-    const cleanSection = String(section || "").trim();
+    let cleanSection = String(section || "").trim();
     const cleanRollNo = String(registrationCode || "").trim();
 
     if (!cleanDept) {
@@ -140,6 +142,25 @@ export async function registerUser(req, res, next) {
           message: "Student Roll No is required for student registration.",
         });
       }
+      if (!cleanSection) {
+        return res.status(400).json({
+          success: false,
+          message: "Please select your Section.",
+        });
+      }
+
+      const availableSections = await getAcademicSections();
+      const matchedSection = availableSections.find(
+        (item) =>
+          String(item || "").trim().toLowerCase() === cleanSection.toLowerCase(),
+      );
+      if (!matchedSection) {
+        return res.status(400).json({
+          success: false,
+          message: "Please select a valid Section from the list.",
+        });
+      }
+      cleanSection = String(matchedSection).trim();
 
       const duplicateRoll = await User.findOne({
         role: "student",
@@ -164,7 +185,19 @@ export async function registerUser(req, res, next) {
       });
     }
 
-    const created = await User.create({
+    const duplicateRequest = await PendingSignup.findOne({
+      email: normalizedEmail,
+      status: "pending",
+    });
+    if (duplicateRequest) {
+      return res.status(409).json({
+        success: false,
+        message:
+          "A signup request for this email is already waiting for admin approval.",
+      });
+    }
+
+    const request = await PendingSignup.create({
       name: String(name).trim(),
       email: normalizedEmail,
       password,
@@ -175,25 +208,22 @@ export async function registerUser(req, res, next) {
       section: requestedRole === "student" ? cleanSection : "",
       subRole: String(subRole || cleanProgramme || cleanSemester).trim(),
       registrationCode: cleanRollNo,
-      active: true,
-      lastLoginAt: new Date(),
+      status: "pending",
     });
 
     await AuditLog.create({
-      actorEmail: created.email,
-      action: "REGISTER_ACCOUNT",
-      resourceType: "User",
-      resourceId: String(created._id),
-      summary: `New ${requestedRole} registered (${created.name} • ${cleanDept}${cleanRollNo ? ` • ${cleanRollNo}` : ""})`,
+      actorEmail: request.email,
+      action: "SIGNUP_REQUESTED",
+      resourceType: "PendingSignup",
+      resourceId: String(request._id),
+      summary: `New ${requestedRole} signup request from ${request.name} • ${cleanDept}${cleanRollNo ? ` • ${cleanRollNo}` : ""} (waiting for admin approval)`,
     });
-
-    const token = generateToken(created);
-    setAuthCookie(res, token);
 
     res.status(201).json({
       success: true,
-      message: "Account created successfully",
-      user: formatUserPayload(created),
+      pending: true,
+      message:
+        "Signup request sent. Your account will be created after an admin verifies it.",
     });
   } catch (error) {
     next(error);
@@ -273,6 +303,148 @@ export async function getCurrentUser(req, res) {
     success: true,
     user: formatUserPayload(req.user),
   });
+}
+
+function formatPendingSignup(reqDoc) {
+  return {
+    id: reqDoc._id,
+    _id: reqDoc._id,
+    name: reqDoc.name,
+    email: reqDoc.email,
+    role: reqDoc.role,
+    department: reqDoc.department || "",
+    programme: reqDoc.programme || "",
+    semester: reqDoc.semester || "Semester 1",
+    section: reqDoc.section || "",
+    subRole: reqDoc.subRole || "",
+    registrationCode: reqDoc.registrationCode || "",
+    status: reqDoc.status,
+    createdAt: reqDoc.createdAt,
+  };
+}
+
+// GET /api/auth/pending-signups -> Admin list of signup requests awaiting approval
+export async function listPendingSignups(req, res, next) {
+  try {
+    const requests = await PendingSignup.find({})
+      .sort({ createdAt: -1 })
+      .lean();
+    res.json({
+      success: true,
+      data: requests.map(formatPendingSignup),
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// PATCH /api/auth/pending-signups/:id -> Admin approves or rejects a signup request
+// Approval is the ONLY way a self-registered account gets created.
+export async function reviewPendingSignup(req, res, next) {
+  try {
+    const action = String(req.body?.action || "").trim().toLowerCase();
+    if (action !== "approve" && action !== "reject") {
+      return res.status(400).json({
+        success: false,
+        message: 'Action must be "approve" or "reject".',
+      });
+    }
+
+    const request = await PendingSignup.findById(req.params.id).select(
+      "+password",
+    );
+    if (!request) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Signup request not found" });
+    }
+
+    if (request.status !== "pending") {
+      return res.status(409).json({
+        success: false,
+        message: `This signup request is already ${request.status}.`,
+      });
+    }
+
+    if (action === "reject") {
+      request.status = "rejected";
+      request.reviewedBy = req.user?.email || "admin";
+      request.reviewedAt = new Date();
+      await request.save();
+
+      await AuditLog.create({
+        actorEmail: req.user?.email || "admin",
+        action: "REJECT_SIGNUP",
+        resourceType: "PendingSignup",
+        resourceId: String(request._id),
+        summary: `Rejected ${request.role} signup request from ${request.name} (${request.email})`,
+      });
+
+      return res.json({
+        success: true,
+        data: formatPendingSignup(request),
+        message: "Signup request rejected.",
+      });
+    }
+
+    // Approve: create the real account now.
+    const exists = await User.findOne({ email: request.email });
+    if (exists) {
+      return res.status(409).json({
+        success: false,
+        message: "An account with this email already exists.",
+      });
+    }
+
+    if (request.role === "student" && request.registrationCode) {
+      const duplicateRoll = await User.findOne({
+        role: "student",
+        registrationCode: {
+          $regex: new RegExp(`^${escapeRegex(request.registrationCode)}$`, "i"),
+        },
+      });
+      if (duplicateRoll) {
+        return res.status(409).json({
+          success: false,
+          message: `Student Roll No "${request.registrationCode}" is already registered.`,
+        });
+      }
+    }
+
+    const created = await User.create({
+      name: request.name,
+      email: request.email,
+      password: request.password,
+      role: request.role,
+      department: request.department,
+      programme: request.role === "student" ? request.programme : "",
+      semester: request.role === "student" ? request.semester : "",
+      section: request.role === "student" ? request.section : "",
+      subRole: request.subRole,
+      registrationCode: request.registrationCode,
+    });
+
+    request.status = "approved";
+    request.reviewedBy = req.user?.email || "admin";
+    request.reviewedAt = new Date();
+    await request.save();
+
+    await AuditLog.create({
+      actorEmail: req.user?.email || "admin",
+      action: "APPROVE_SIGNUP",
+      resourceType: "User",
+      resourceId: String(created._id),
+      summary: `Approved ${request.role} signup for ${created.name} (${created.email})`,
+    });
+
+    res.status(201).json({
+      success: true,
+      data: formatUserPayload(created),
+      message: `Account created for ${created.name}.`,
+    });
+  } catch (error) {
+    next(error);
+  }
 }
 
 // GET /api/auth/users

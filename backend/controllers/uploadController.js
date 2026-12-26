@@ -144,6 +144,93 @@ export async function uploadDocument(req, res, next) {
   }
 }
 
+// POST /api/upload/announcement -> Streams announcement image or document to Cloudinary
+// Images are uploaded as image resources (inline preview); PDF/Office/TXT files as raw resources.
+export async function uploadAnnouncementAttachment(req, res, next) {
+  try {
+    if (!req.file) {
+      return res
+        .status(400)
+        .json({ success: false, message: "No attachment file provided" });
+    }
+
+    const originalName = String(req.file.originalname || "attachment");
+    const lowerName = originalName.toLowerCase();
+    const isImage =
+      (req.file.mimetype && req.file.mimetype.startsWith("image/")) ||
+      /\.(jpe?g|png|webp|gif|avif)$/.test(lowerName);
+    const isPdf =
+      req.file.mimetype === "application/pdf" || lowerName.endsWith(".pdf");
+
+    // Verify PDF signature when the file claims to be a PDF
+    if (isPdf) {
+      const pdfSignature = req.file.buffer?.subarray(0, 5).toString("ascii");
+      if (pdfSignature !== "%PDF-") {
+        return res.status(400).json({
+          success: false,
+          message: "Uploaded file is not a valid PDF document.",
+        });
+      }
+    }
+
+    if (!ensureCloudinaryConfigured(res)) return;
+
+    const folder = req.body?.folder || "university_cms/announcements";
+    const attachmentType = isImage ? "image" : isPdf ? "pdf" : "document";
+
+    let result;
+    if (isImage) {
+      result = await uploadBufferToCloudinary(req.file.buffer, {
+        folder,
+        resource_type: "image",
+        transformation: [{ quality: "auto", fetch_format: "auto" }],
+      });
+    } else {
+      const safeBaseName = originalName
+        .replace(/\.[^.]+$/, "")
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .slice(0, 60);
+      const extMatch = lowerName.match(/\.([a-z0-9]+)$/);
+      const ext = extMatch ? extMatch[1] : isPdf ? "pdf" : "bin";
+      result = await uploadBufferToCloudinary(req.file.buffer, {
+        folder,
+        resource_type: "raw",
+        public_id: `${Date.now()}-${safeBaseName || "attachment"}.${ext}`,
+        use_filename: false,
+        unique_filename: true,
+      });
+    }
+
+    const savedAsset = await MediaAsset.findOneAndUpdate(
+      { publicId: result.public_id },
+      {
+        url: result.secure_url,
+        publicId: result.public_id,
+        folder,
+        originalName,
+        format: result.format || attachmentType,
+        bytes: result.bytes || req.file.size || 0,
+        width: result.width || 0,
+        height: result.height || 0,
+        uploadedBy: req.user?.email || "user",
+      },
+      { upsert: true, new: true },
+    );
+
+    res.status(201).json({
+      success: true,
+      url: result.secure_url,
+      secure_url: result.secure_url,
+      public_id: result.public_id,
+      fileName: originalName,
+      attachmentType,
+      asset: savedAsset,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 function matchesDepartment(targetVal = "All", userVal = "") {
   const target = String(targetVal || "All")
     .trim()

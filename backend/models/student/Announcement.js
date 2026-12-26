@@ -22,6 +22,10 @@ const announcementSchema = new mongoose.Schema(
     deadlineDate: { type: Date, default: null },
     ctaLabel: { type: String, default: "" },
     ctaLink: { type: String, default: "" },
+    attachmentUrl: { type: String, default: "" },
+    attachmentPublicId: { type: String, default: "" },
+    attachmentName: { type: String, default: "" },
+    attachmentType: { type: String, default: "" }, // "image" | "pdf" | "document"
     pinned: { type: Boolean, default: false },
     postedBy: { type: String, default: "Academic Administration" },
   },

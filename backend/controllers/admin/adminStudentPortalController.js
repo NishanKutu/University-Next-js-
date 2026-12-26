@@ -13,7 +13,62 @@ import {
   getCoursesCatalog,
   getAcademicSections,
   buildCascadeCatalog,
+  findProgramme,
+  getProgrammeSubjects,
 } from "../../utils/academicCatalog.js";
+
+// Create empty attendance/grade rows for students who do not have them yet,
+// so every enrolled student appears in the admin Attendance & Grades table.
+// Subjects come ONLY from the CMS syllabus for the student's semester.
+async function ensureAcademicRecords(students, courses) {
+  const ops = [];
+  for (const student of students) {
+    const semester = String(student.semester || "").trim();
+    if (!student.programme || !semester) continue;
+    const course = findProgramme(courses, {
+      department: student.department,
+      programme: student.programme,
+    });
+    if (!course) continue;
+    const subjects = getProgrammeSubjects(course, semester);
+    for (const subject of subjects) {
+      ops.push({
+        updateOne: {
+          filter: {
+            studentId: student._id,
+            semester,
+            courseCode: subject.code,
+          },
+          update: {
+            $setOnInsert: {
+              studentId: student._id,
+              faculty: student.department || course.department || "General",
+              department: student.department || course.department || "",
+              programme: course.title,
+              semester,
+              section: student.section || "",
+              courseCode: subject.code,
+              courseTitle: subject.title,
+              subjectCode: subject.code,
+              subjectTitle: subject.title,
+              credits: Number(subject.credits) || 3,
+              attendedClasses: 0,
+              totalClasses: 0,
+              hasPractical: false,
+              internalMarks: 0,
+              practicalMarks: 0,
+              letterGrade: "In Progress",
+            },
+          },
+          upsert: true,
+        },
+      });
+    }
+  }
+  if (ops.length === 0) return 0;
+  const result = await AcademicRecord.bulkWrite(ops, { ordered: false });
+  return result.upsertedCount || 0;
+}
 
 // GET /api/admin/student-portal/overview
 export async function getAdminStudentPortalOverview(req, res, next) {
@@ -48,6 +103,17 @@ export async function getAdminStudentPortalOverview(req, res, next) {
     const { courses: catalogCourses } = await getCoursesCatalog();
     const availableSections = await getAcademicSections();
 
+    const created = await ensureAcademicRecords(students, catalogCourses);
+    let finalRecords = records;
+    if (created > 0) {
+      finalRecords = await AcademicRecord.find({})
+        .populate(
+          "studentId",
+          "name email department programme semester section registrationCode",
+        )
+        .sort({ semester: 1, courseCode: 1 });
+    }
+
     res.json({
       success: true,
       portalCms: portalCmsDoc?.data || {},
@@ -57,7 +123,82 @@ export async function getAdminStudentPortalOverview(req, res, next) {
       availableSections,
       assignments,
       announcements,
-      academicRecords: records,
+      academicRecords: finalRecords,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// PUT /api/admin/student-portal/classroom-semester
+// Moves a whole student group (department + programme + semester + optional
+// section) to a new current semester. Past academic records stay unchanged.
+export async function updateClassroomSemester(req, res, next) {
+  try {
+    const { department, programme, currentSemester, section, targetSemester } =
+      req.body || {};
+
+    const from = String(currentSemester || "").trim();
+    const to = String(targetSemester || "").trim();
+
+    if (!from || !to) {
+      return res.status(400).json({
+        success: false,
+        message: "Current semester and new semester are required.",
+      });
+    }
+
+    if (from.toLowerCase() === to.toLowerCase()) {
+      return res.status(400).json({
+        success: false,
+        message: "New semester must be different from the current semester.",
+      });
+    }
+
+    const filter = { role: "student", semester: from };
+    if (String(department || "").trim()) {
+      filter.department = String(department).trim();
+    }
+    if (String(programme || "").trim()) {
+      filter.programme = String(programme).trim();
+    }
+    if (String(section || "").trim()) {
+      filter.section = String(section).trim();
+    }
+
+    const result = await User.updateMany(filter, [
+      {
+        $set: {
+          semester: to,
+          subRole: {
+            $concat: [
+              { $ifNull: ["$programme", ""] },
+              {
+                $cond: [
+                  { $gt: [{ $strLenCP: { $ifNull: ["$programme", ""] } }, 0] },
+                  " • ",
+                  "",
+                ],
+              },
+              to,
+            ],
+          },
+        },
+      },
+    ]);
+
+    if (!result.matchedCount) {
+      return res.status(404).json({
+        success: false,
+        message: "No students found in this group for the selected semester.",
+      });
+    }
+
+    res.json({
+      success: true,
+      message: `${result.modifiedCount} student(s) moved from ${from} to ${to}.`,
+      matchedCount: result.matchedCount,
+      modifiedCount: result.modifiedCount,
     });
   } catch (error) {
     next(error);
@@ -318,6 +459,10 @@ export async function createAdminAnnouncement(req, res, next) {
       ctaLink,
       pinned,
       postedBy,
+      attachmentUrl,
+      attachmentPublicId,
+      attachmentName,
+      attachmentType,
     } = req.body || {};
 
     if (!title || !summary) {
@@ -338,6 +483,10 @@ export async function createAdminAnnouncement(req, res, next) {
       deadlineDate: deadlineDate ? new Date(deadlineDate) : null,
       ctaLabel: String(ctaLabel || "").trim(),
       ctaLink: String(ctaLink || "").trim(),
+      attachmentUrl: String(attachmentUrl || "").trim(),
+      attachmentPublicId: String(attachmentPublicId || "").trim(),
+      attachmentName: String(attachmentName || "").trim(),
+      attachmentType: String(attachmentType || "").trim(),
       pinned: Boolean(pinned),
       postedBy: String(postedBy || req.user?.name || "Administration").trim(),
     });

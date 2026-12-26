@@ -69,6 +69,41 @@ function isAdminUser(user) {
   return role === "super admin" || role === "admin";
 }
 
+function matchesAnyDepartment(catalogDepartments = [], value = "") {
+  const key = String(value || "").trim();
+  if (!key) return false;
+  return catalogDepartments.some((d) => matchesScope(d, key));
+}
+
+// Faculty accounts can carry an older department label that does not match any
+// CMS course department. If so, use the CMS department selected in the filter.
+function resolveFacultyDepartment(
+  userDepartment,
+  catalogDepartments = [],
+  requestedDepartment = "",
+) {
+  const own = String(userDepartment || "").trim();
+  const requested = String(requestedDepartment || "").trim();
+  if (own && matchesAnyDepartment(catalogDepartments, own)) return own;
+  if (requested && matchesAnyDepartment(catalogDepartments, requested)) {
+    return requested;
+  }
+  return own || requested;
+}
+
+function canAccessDepartment(
+  userDepartment,
+  targetDepartment,
+  catalogDepartments = [],
+) {
+  const own = String(userDepartment || "").trim();
+  const target = String(targetDepartment || "").trim();
+  if (!own) return true;
+  if (matchesScope(target, own)) return true;
+  if (matchesAnyDepartment(catalogDepartments, own)) return false;
+  return matchesAnyDepartment(catalogDepartments, target);
+}
+
 // GET /api/faculty/overview
 export async function getFacultyOverview(req, res, next) {
   try {
@@ -94,10 +129,16 @@ export async function getFacultyOverview(req, res, next) {
     const department =
       user.department?.trim() || departments[0] || "Engineering";
 
+    // Faculty label may not match any CMS department (legacy value).
+    const departmentInCatalog =
+      admin || matchesAnyDepartment(departments, department);
+    const scopeDepartment = departmentInCatalog ? department : "";
+
     // Filter CMS courses for this faculty's department (Admins see all)
-    const departmentCourses = admin
-      ? catalogCourses
-      : catalogCourses.filter((c) => matchesScope(c.department, department));
+    const departmentCourses =
+      admin || !scopeDepartment
+        ? catalogCourses
+        : catalogCourses.filter((c) => matchesScope(c.department, scopeDepartment));
     const visibleCourses =
       departmentCourses.length > 0 ? departmentCourses : catalogCourses;
 
@@ -108,17 +149,19 @@ export async function getFacultyOverview(req, res, next) {
       )
       .sort({ semester: 1, name: 1 });
 
-    const scopedStudents = admin
+    const scopedStudents = admin || !scopeDepartment
       ? allStudents
       : allStudents.filter(
-          (s) => !s.department || matchesScope(s.department, department),
+          (s) => !s.department || matchesScope(s.department, scopeDepartment),
         );
 
     // Assignments scoped to department
     const allAssignments = await Assignment.find({}).sort({ createdAt: -1 });
-    const scopedAssignments = admin
+    const scopedAssignments = admin || !scopeDepartment
       ? allAssignments
-      : allAssignments.filter((a) => matchesScope(a.faculty, department));
+      : allAssignments.filter((a) =>
+          matchesScope(a.faculty, scopeDepartment),
+        );
 
     const assignmentIds = scopedAssignments.map((a) => a._id);
     const submissions = await Submission.find({
@@ -147,10 +190,10 @@ export async function getFacultyOverview(req, res, next) {
       pinned: -1,
       createdAt: -1,
     });
-    const scopedAnnouncements = admin
+    const scopedAnnouncements = admin || !scopeDepartment
       ? allAnnouncements
       : allAnnouncements.filter((ann) =>
-          matchesScope(ann.targetFaculty, department),
+          matchesScope(ann.targetFaculty, scopeDepartment),
         );
 
     // Academic records for students in scope
@@ -233,9 +276,27 @@ export async function createFacultyAssignment(req, res, next) {
       });
     }
 
-    const assignedFaculty = isAdminUser(req.user)
+    // Save under the matched CMS programme department when the faculty
+    // account still has an old department label.
+    const { courses, departments } = await getCoursesCatalog();
+    const admin = isAdminUser(req.user);
+    const programmeKey = String(
+      programme || courseTitle || courseCode || "",
+    ).trim();
+    const matchedCourse = findProgramme(courses, {
+      department: req.user.department,
+      programme: programmeKey,
+    });
+    const requestedDepartment = String(
+      matchedCourse?.department || faculty || "",
+    ).trim();
+    const assignedFaculty = admin
       ? String(faculty || req.user.department || "General").trim()
-      : String(req.user.department || faculty || "General").trim();
+      : resolveFacultyDepartment(
+          req.user.department,
+          departments,
+          requestedDepartment,
+        ) || "General";
 
     const assignment = await Assignment.create({
       title: String(title).trim(),
@@ -275,9 +336,14 @@ export async function updateFacultyAssignment(req, res, next) {
         .json({ success: false, message: "Assignment not found." });
     }
 
+    const { departments } = await getCoursesCatalog();
     if (
       !isAdminUser(req.user) &&
-      !matchesScope(assignment.faculty, req.user.department)
+      !canAccessDepartment(
+        req.user.department,
+        assignment.faculty,
+        departments,
+      )
     ) {
       return res.status(403).json({
         success: false,
@@ -340,9 +406,14 @@ export async function deleteFacultyAssignment(req, res, next) {
         .json({ success: false, message: "Assignment not found." });
     }
 
+    const { departments } = await getCoursesCatalog();
     if (
       !isAdminUser(req.user) &&
-      !matchesScope(assignment.faculty, req.user.department)
+      !canAccessDepartment(
+        req.user.department,
+        assignment.faculty,
+        departments,
+      )
     ) {
       return res.status(403).json({
         success: false,
@@ -383,10 +454,15 @@ export async function gradeStudentSubmission(req, res, next) {
     }
 
     const assignment = await Assignment.findById(submission.assignmentId);
+    const { departments } = await getCoursesCatalog();
     if (
       assignment &&
       !isAdminUser(req.user) &&
-      !matchesScope(assignment.faculty, req.user.department)
+      !canAccessDepartment(
+        req.user.department,
+        assignment.faculty,
+        departments,
+      )
     ) {
       return res.status(403).json({
         success: false,
@@ -430,6 +506,10 @@ export async function createFacultyAnnouncement(req, res, next) {
       ctaLabel,
       ctaLink,
       pinned,
+      attachmentUrl,
+      attachmentPublicId,
+      attachmentName,
+      attachmentType,
     } = req.body || {};
 
     if (!title || !summary) {
@@ -439,9 +519,28 @@ export async function createFacultyAnnouncement(req, res, next) {
       });
     }
 
-    const resolvedFaculty = isAdminUser(req.user)
-      ? String(targetFaculty || "All").trim()
-      : String(req.user.department || "All").trim();
+    // Save under the matched CMS programme department when the faculty
+    // account still has an old department label. General notices from such
+    // an account are saved as "All" so students can see them.
+    const { departments, courses } = await getCoursesCatalog();
+    const admin = isAdminUser(req.user);
+    let resolvedFaculty;
+    if (admin) {
+      resolvedFaculty = String(targetFaculty || "All").trim();
+    } else if (matchesAnyDepartment(departments, req.user.department)) {
+      resolvedFaculty = String(req.user.department).trim();
+    } else {
+      const programmeKey = String(targetProgramme || "").trim();
+      const isAllProgrammes = /^(all|general)$/i.test(programmeKey);
+      const matchedCourse =
+        programmeKey && !isAllProgrammes
+          ? findProgramme(courses, {
+              department: req.user.department,
+              programme: programmeKey,
+            })
+          : null;
+      resolvedFaculty = String(matchedCourse?.department || "All").trim();
+    }
 
     const announcement = await Announcement.create({
       title: String(title).trim(),
@@ -454,6 +553,10 @@ export async function createFacultyAnnouncement(req, res, next) {
       deadlineDate: deadlineDate ? new Date(deadlineDate) : null,
       ctaLabel: String(ctaLabel || "").trim(),
       ctaLink: String(ctaLink || "").trim(),
+      attachmentUrl: String(attachmentUrl || "").trim(),
+      attachmentPublicId: String(attachmentPublicId || "").trim(),
+      attachmentName: String(attachmentName || "").trim(),
+      attachmentType: String(attachmentType || "").trim(),
       pinned: Boolean(pinned),
       postedBy: req.user.name,
     });
@@ -478,9 +581,14 @@ export async function updateFacultyAnnouncement(req, res, next) {
         .json({ success: false, message: "Announcement not found." });
     }
 
+    const { departments } = await getCoursesCatalog();
     if (
       !isAdminUser(req.user) &&
-      !matchesScope(announcement.targetFaculty, req.user.department)
+      !canAccessDepartment(
+        req.user.department,
+        announcement.targetFaculty,
+        departments,
+      )
     ) {
       return res.status(403).json({
         success: false,
@@ -500,6 +608,10 @@ export async function updateFacultyAnnouncement(req, res, next) {
       ctaLabel,
       ctaLink,
       pinned,
+      attachmentUrl,
+      attachmentPublicId,
+      attachmentName,
+      attachmentType,
     } = req.body || {};
 
     if (title !== undefined) announcement.title = String(title).trim();
@@ -518,6 +630,14 @@ export async function updateFacultyAnnouncement(req, res, next) {
     }
     if (ctaLabel !== undefined) announcement.ctaLabel = String(ctaLabel).trim();
     if (ctaLink !== undefined) announcement.ctaLink = String(ctaLink).trim();
+    if (attachmentUrl !== undefined)
+      announcement.attachmentUrl = String(attachmentUrl || "").trim();
+    if (attachmentPublicId !== undefined)
+      announcement.attachmentPublicId = String(attachmentPublicId || "").trim();
+    if (attachmentName !== undefined)
+      announcement.attachmentName = String(attachmentName || "").trim();
+    if (attachmentType !== undefined)
+      announcement.attachmentType = String(attachmentType || "").trim();
     if (pinned !== undefined) announcement.pinned = Boolean(pinned);
 
     await announcement.save();
@@ -541,9 +661,14 @@ export async function deleteFacultyAnnouncement(req, res, next) {
         .status(404)
         .json({ success: false, message: "Announcement not found." });
     }
+    const { departments } = await getCoursesCatalog();
     if (
       !isAdminUser(req.user) &&
-      !matchesScope(announcement.targetFaculty, req.user.department)
+      !canAccessDepartment(
+        req.user.department,
+        announcement.targetFaculty,
+        departments,
+      )
     ) {
       return res.status(403).json({
         success: false,
@@ -582,9 +707,14 @@ export async function getFacultyRoster(req, res, next) {
   try {
     const admin = isAdminUser(req.user);
     const requestedDepartment = String(req.query.department || "").trim();
+    const { departments } = await getCoursesCatalog();
     const department = admin
       ? requestedDepartment
-      : String(req.user.department || requestedDepartment).trim();
+      : resolveFacultyDepartment(
+          req.user.department,
+          departments,
+          requestedDepartment,
+        );
 
     const roster = await getAcademicRoster({
       department,
@@ -651,7 +781,7 @@ export async function bulkUpsertAcademicRecords(req, res, next) {
       });
     }
 
-    const { courses } = await getCoursesCatalog();
+    const { courses, departments } = await getCoursesCatalog();
     const admin = isAdminUser(req.user);
     const course = findProgramme(courses, { department, programme });
 
@@ -662,7 +792,7 @@ export async function bulkUpsertAcademicRecords(req, res, next) {
       });
     }
 
-    if (!admin && !matchesScope(course.department, req.user.department)) {
+    if (!admin && !canAccessDepartment(req.user.department, course.department, departments)) {
       return res.status(403).json({
         success: false,
         message: "You can only manage courses in your own department.",
@@ -702,7 +832,7 @@ export async function bulkUpsertAcademicRecords(req, res, next) {
       if (
         !admin &&
         student.department &&
-        !matchesScope(student.department, req.user.department)
+        !canAccessDepartment(req.user.department, student.department, departments)
       ) {
         skipped.push({
           studentId: String(student._id),

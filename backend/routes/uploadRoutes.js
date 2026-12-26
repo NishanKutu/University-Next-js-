@@ -3,6 +3,7 @@ import multer from "multer";
 import {
   uploadImage,
   uploadDocument,
+  uploadAnnouncementAttachment,
   viewSubmissionPdf,
 } from "../controllers/uploadController.js";
 import {
@@ -53,6 +54,62 @@ const uploadPdfMiddleware = multer({
   },
 });
 
+const ALLOWED_ATTACHMENT_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "text/plain",
+]);
+
+const ALLOWED_ATTACHMENT_EXTENSIONS = [
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".webp",
+  ".gif",
+  ".avif",
+  ".pdf",
+  ".doc",
+  ".docx",
+  ".xls",
+  ".xlsx",
+  ".ppt",
+  ".pptx",
+  ".txt",
+];
+
+const uploadAttachmentMiddleware = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 }, // 15MB max
+  fileFilter: (_req, file, cb) => {
+    const mimeOk =
+      file.mimetype && ALLOWED_ATTACHMENT_MIME_TYPES.has(file.mimetype);
+    const extOk = ALLOWED_ATTACHMENT_EXTENSIONS.some((ext) =>
+      String(file.originalname || "")
+        .toLowerCase()
+        .endsWith(ext),
+    );
+    if (mimeOk || extOk) {
+      cb(null, true);
+    } else {
+      cb(
+        new Error(
+          "Only images (JPG, PNG, WEBP, GIF, AVIF), PDF, Word, Excel, PowerPoint, and TXT files are allowed.",
+        ),
+      );
+    }
+  },
+});
+
 // Accepts field name "file" or "image" from ImageUploadDropzone
 router.post(
   "/",
@@ -74,6 +131,15 @@ router.post(
   protectRoute,
   uploadPdfMiddleware.single("file"),
   uploadDocument,
+);
+
+// Authenticated attachment upload for announcements (admin, Super Admin, faculty)
+router.post(
+  "/announcement",
+  protectRoute,
+  authorizeRoles("admin", "Super Admin", "faculty"),
+  uploadAttachmentMiddleware.single("file"),
+  uploadAnnouncementAttachment,
 );
 
 // Authenticated inline PDF viewer (uses signed Cloudinary download URL to bypass ACL 401)

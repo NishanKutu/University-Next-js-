@@ -5,6 +5,8 @@ import {
   logoutUser,
   getCurrentUser,
   listUsers,
+  listPendingSignups,
+  reviewPendingSignup,
   createUser,
   updateUser,
   deleteUser,
@@ -23,6 +25,9 @@ router.post("/logout", logoutUser);
 router.get("/me", protectRoute, getCurrentUser);
 
 const adminOnly = [protect, authorizeRoles("admin", "Super Admin")];
+
+router.get("/pending-signups", ...adminOnly, listPendingSignups);
+router.patch("/pending-signups/:id", ...adminOnly, reviewPendingSignup);
 
 router
   .route("/users")
