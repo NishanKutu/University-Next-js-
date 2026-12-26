@@ -93,6 +93,8 @@ export default function UsersManagerClient({
   const [savingSections, setSavingSections] = React.useState(false);
 
   const [users, setUsers] = React.useState([]);
+  const [pendingSignups, setPendingSignups] = React.useState([]);
+  const [reviewingId, setReviewingId] = React.useState("");
   const [loading, setLoading] = React.useState(true);
   const [roleFilter, setRoleFilter] = React.useState("all");
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -268,16 +270,30 @@ export default function UsersManagerClient({
 
     async function loadUsers() {
       try {
-        const res = await fetch(`${API_BASE_URL}/auth/users`, {
-          cache: "no-store",
-          credentials: "include",
-        });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok || !json?.success) {
+        const [usersRes, pendingRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/auth/users`, {
+            cache: "no-store",
+            credentials: "include",
+          }),
+          fetch(`${API_BASE_URL}/auth/pending-signups`, {
+            cache: "no-store",
+            credentials: "include",
+          }),
+        ]);
+        const [json, pendingJson] = await Promise.all([
+          usersRes.json().catch(() => ({})),
+          pendingRes.json().catch(() => ({})),
+        ]);
+        if (!usersRes.ok || !json?.success) {
           throw new Error(json?.message || "Failed to load accounts");
         }
         if (active) {
           setUsers(Array.isArray(json.data) ? json.data : []);
+          setPendingSignups(
+            Array.isArray(pendingJson?.data)
+              ? pendingJson.data.filter((p) => p.status === "pending")
+              : [],
+          );
         }
       } catch (err) {
         if (active) {
@@ -295,6 +311,51 @@ export default function UsersManagerClient({
       active = false;
     };
   }, []);
+
+  const handleReviewSignup = async (request, action) => {
+    if (
+      action === "reject" &&
+      typeof window !== "undefined" &&
+      !window.confirm(
+        `Reject ${request.name}'s (${request.email}) signup request?`,
+      )
+    ) {
+      return;
+    }
+
+    setReviewingId(String(request._id));
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/auth/pending-signups/${request._id}`,
+        {
+          method: "PATCH",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        },
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.message || "Could not review signup request");
+      }
+      setPendingSignups((prev) =>
+        prev.filter((p) => String(p._id) !== String(request._id)),
+      );
+      if (action === "approve" && json.data) {
+        setUsers((prev) => [json.data, ...prev]);
+        showBanner(
+          "success",
+          `Verified and created account for ${json.data.name} (${json.data.email}).`,
+        );
+      } else {
+        showBanner("success", `Rejected signup request from ${request.email}.`);
+      }
+    } catch (err) {
+      showBanner("error", err.message);
+    } finally {
+      setReviewingId("");
+    }
+  };
 
   const resetCreateForm = () => {
     setName("");
@@ -611,6 +672,98 @@ export default function UsersManagerClient({
           <span>{banner.text}</span>
         </div>
       )}
+
+      {/* Pending Self-Registration Signups */}
+      <div className="rounded-3xl border border-border/80 bg-card/90 p-5 shadow-xs sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              <UserPlus className="h-4 w-4 text-amber-500" />
+              <h2 className="text-sm font-bold text-foreground">
+                Pending Signup Requests
+              </h2>
+              {pendingSignups.length > 0 && (
+                <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                  {pendingSignups.length}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              New student and faculty signups wait here. The account is created
+              only after you approve the request.
+            </p>
+          </div>
+        </div>
+
+        {pendingSignups.length === 0 ? (
+          <p className="mt-3 text-xs text-muted-foreground">
+            No signup requests are waiting for approval.
+          </p>
+        ) : (
+          <div className="mt-4 space-y-2">
+            {pendingSignups.map((req) => {
+              const meta = ROLE_META[req.role] || ROLE_META.student;
+              const RoleIcon = meta.icon;
+              const busy = reviewingId === String(req._id);
+              return (
+                <div
+                  key={req._id}
+                  className="flex flex-col justify-between gap-3 rounded-2xl border border-border/80 bg-background/60 p-3.5 sm:flex-row sm:items-center"
+                >
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2 text-xs font-bold text-foreground">
+                      <span>{req.name}</span>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${meta.badgeCls}`}
+                      >
+                        <RoleIcon className="h-3 w-3" />
+                        <span>{meta.label}</span>
+                      </span>
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {req.email}
+                      {req.registrationCode ? ` • ${req.registrationCode}` : ""}
+                      {req.department ? ` • ${req.department}` : ""}
+                      {req.role === "student" && req.programme
+                        ? ` • ${req.programme} • ${req.semester || "Semester 1"}${req.section ? ` • ${req.section}` : ""}`
+                        : req.subRole
+                          ? ` • ${req.subRole}`
+                          : ""}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => handleReviewSignup(req, "approve")}
+                      className="rounded-xl bg-emerald-500 px-3 text-[11px] font-bold text-slate-950 hover:bg-emerald-400"
+                    >
+                      {busy ? (
+                        <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="mr-1 h-3 w-3" />
+                      )}
+                      <span>Verify & Create</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => handleReviewSignup(req, "reject")}
+                      className="rounded-xl px-3 text-[11px] font-bold text-destructive hover:bg-destructive/10"
+                    >
+                      <XCircle className="mr-1 h-3 w-3" />
+                      <span>Reject</span>
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* Manage Academic Sections Card */}
       <div className="rounded-3xl border border-border/80 bg-card/90 p-5 shadow-xs sm:p-6">
@@ -1012,7 +1165,12 @@ export default function UsersManagerClient({
                   }
                   className="w-full rounded-xl border border-border/80 bg-background px-3 py-2 text-xs font-medium text-foreground focus:border-amber-500 focus:outline-none"
                 >
-                  {departments.map((dept) => (
+                  {Array.from(
+                    new Set([
+                      ...departments,
+                      ...(editForm.department ? [editForm.department] : []),
+                    ]),
+                  ).map((dept) => (
                     <option key={dept} value={dept}>
                       {dept}
                     </option>

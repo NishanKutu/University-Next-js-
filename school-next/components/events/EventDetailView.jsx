@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
+import EventGallery from "@/components/events/EventGallery";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -204,8 +205,8 @@ export default function EventDetailView({ event, relatedEvents = [] }) {
         )}
 
         {/* ---------------- MAIN TWO-COLUMN CONTENT + SIDEBAR ---------------- */}
-        <div className="mt-12 grid grid-cols-1 gap-10 lg:grid-cols-12">
-          {/* Left 8 Cols: Full Narrative, Highlights & Gallery */}
+        <div className="mt-12 grid grid-cols-1 items-start gap-10 lg:grid-cols-12">
+          {/* Left 8 Cols: Full Narrative & Highlights */}
           <div className="space-y-10 lg:col-span-8">
             <div className="space-y-5 rounded-3xl border border-border/80 bg-card/85 p-6 shadow-sm backdrop-blur-md sm:p-8">
               <h2 className="text-xl font-bold tracking-tight text-foreground">
@@ -238,34 +239,13 @@ export default function EventDetailView({ event, relatedEvents = [] }) {
               </div>
             )}
 
-            {/* Photo Gallery (If uploaded from Admin CMS) */}
-            {gallery.length > 0 && (
-              <div className="space-y-4">
-                <h2 className="text-xl font-bold tracking-tight text-foreground">
-                  Campus Moments Gallery
-                </h2>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {gallery.map((imgUrl, idx) => (
-                    <div
-                      key={idx}
-                      className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/80 bg-muted shadow-md"
-                    >
-                      <Image
-                        src={imgUrl}
-                        alt={`${data.title} gallery ${idx + 1}`}
-                        fill
-                        sizes="(max-width: 640px) 100vw, 450px"
-                        className="object-cover transition-transform duration-500 hover:scale-105"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
 
-          {/* Right 4 Cols: Event Schedule Timeline & Action Card */}
+          {/* Right 4 Cols: Campus Moments Gallery, Event Schedule Timeline & Action Card */}
           <aside className="space-y-6 lg:col-span-4">
+            {/* Campus Moments Gallery (If uploaded from Admin CMS) */}
+            <EventGallery images={gallery} title={data.title} />
+
             {schedule.length > 0 && (
               <div className="rounded-3xl border border-border/80 bg-card/85 p-6 shadow-sm backdrop-blur-md">
                 <h3 className="flex items-center gap-2 text-base font-bold text-foreground">

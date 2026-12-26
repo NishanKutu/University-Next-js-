@@ -60,6 +60,22 @@ export const defaultScholarshipsPageData = {
     subtitle:
       "Adjust your academic score and study level to preview matching scholarships and estimated tuition coverage.",
     baseAnnualTuitionNpr: 320000,
+    minScore: 50,
+    maxScore: 100,
+    meritBands: [],
+    benefitLabel: "Estimated Annual Tuition Benefit",
+    matchLabelPrefix: "Top Match",
+    eligibleAwardsLabel: "Eligible Awards at Your Score:",
+    resultCtaLabel: "Request Official Assessment",
+    resultCtaLink: "/contact",
+    belowThreshold: {
+      enabled: true,
+      title: "Need-Based & Co-Curricular Grants Available",
+      message:
+        "While merit tiers start at {minScore}%, our Financial Aid Board also evaluates household need and sports/arts portfolios.",
+      ctaLabel: "Speak With Financial Aid",
+      ctaLink: "/contact",
+    },
   },
   processSteps: [
     {

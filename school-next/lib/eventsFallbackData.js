@@ -1,3 +1,12 @@
+// Normalizes an event slug or path into a /events/<slug> detail link.
+export function normalizeEventHref(slug) {
+  const raw = String(slug || "").trim();
+  if (!raw) return "/events";
+  if (/^https?:\/\//i.test(raw) || raw.startsWith("/")) return raw;
+  const clean = raw.replace(/^events\//i, "").replace(/^\/+|\/+$/g, "");
+  return clean ? `/events/${clean}` : "/events";
+}
+
 export const defaultEventsHeroData = {
   eyebrow: "Campus Chronicles & Dispatch",
   titleHighlight: "Discover",

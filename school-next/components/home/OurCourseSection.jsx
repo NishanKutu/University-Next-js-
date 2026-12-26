@@ -258,10 +258,16 @@ export default function OurCourseSection({ courseData }) {
     ? courseData.levels
     : defaultCourseData.levels;
 
-  // Default to "Bachelors" (index 1) if present, otherwise index 0
-  const [selectedLevelIdx, setSelectedLevelIdx] = React.useState(
-    levels.length > 1 ? 1 : 0,
-  );
+  // Default to the Undergraduate/Bachelors level if present
+  const defaultLevelIdx = (() => {
+    const undergradIdx = levels.findIndex((lvl) =>
+      /undergrad|bachelor/i.test(String(lvl?.label || "")),
+    );
+    if (undergradIdx !== -1) return undergradIdx;
+    return levels.length > 1 ? 1 : 0;
+  })();
+  const [selectedLevelIdx, setSelectedLevelIdx] =
+    React.useState(defaultLevelIdx);
   const [selectedStreamIdx, setSelectedStreamIdx] = React.useState(0);
 
   const safeLevelIdx = selectedLevelIdx >= levels.length ? 0 : selectedLevelIdx;

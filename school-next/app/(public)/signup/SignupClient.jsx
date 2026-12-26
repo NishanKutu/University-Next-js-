@@ -24,6 +24,7 @@ import {
   EyeOff,
   ArrowRight,
   AlertCircle,
+  CheckCircle2,
   Loader2,
   UserPlus,
 } from "lucide-react";
@@ -51,6 +52,7 @@ export default function SignupClient({
   settings = {},
   departments = [],
   programs = [],
+  sections = [],
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -82,6 +84,7 @@ export default function SignupClient({
   const [department, setDepartment] = React.useState(defaultDept);
   const [programme, setProgramme] = React.useState("");
   const [semester, setSemester] = React.useState("Semester 1");
+  const [section, setSection] = React.useState("");
   const [registrationCode, setRegistrationCode] = React.useState("");
   const [designation, setDesignation] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -89,6 +92,7 @@ export default function SignupClient({
   const [showPassword, setShowPassword] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState("");
+  const [pendingMsg, setPendingMsg] = React.useState("");
 
   // Programmes available under the currently chosen Department
   const availablePrograms = React.useMemo(() => {
@@ -122,6 +126,19 @@ export default function SignupClient({
     return semesterOptions[0]?.value || "Semester 1";
   }, [semester, semesterOptions]);
 
+  const sectionOptions = React.useMemo(() => {
+    const clean = Array.from(
+      new Set(
+        (Array.isArray(sections) ? sections : [])
+          .map((item) => String(item || "").trim())
+          .filter(Boolean),
+      ),
+    );
+    return clean.length > 0
+      ? clean
+      : ["Section A", "Section B", "Section C", "Section D"];
+  }, [sections]);
+
   const accentColor = settings?.theme?.accentColor || "#f59e0b";
   const institutionName = settings?.institutionName || "Academic Portal";
   const logoUrl = settings?.logoUrl || "";
@@ -132,6 +149,7 @@ export default function SignupClient({
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg("");
+    setPendingMsg("");
 
     if (!department.trim()) {
       setErrorMsg("Please select your Department.");
@@ -143,6 +161,10 @@ export default function SignupClient({
     }
     if (selectedRole === "student" && !registrationCode.trim()) {
       setErrorMsg("Student Roll No is required.");
+      return;
+    }
+    if (selectedRole === "student" && !section.trim()) {
+      setErrorMsg("Please select your Section.");
       return;
     }
     if (password.length < 6) {
@@ -168,6 +190,7 @@ export default function SignupClient({
           department: department.trim(),
           programme: selectedRole === "student" ? effectiveProgramme : "",
           semester: selectedRole === "student" ? effectiveSemester : "",
+          section: selectedRole === "student" ? section.trim() : "",
           registrationCode: registrationCode.trim(),
           subRole:
             selectedRole === "student"
@@ -181,11 +204,18 @@ export default function SignupClient({
         throw new Error(json?.message || "Registration failed.");
       }
 
-      saveAuthSession({ user: json.user });
-
-      const destination = ROLE_DESTINATIONS[json.user?.role] || "/";
-      router.push(destination);
-      router.refresh();
+      // Account is created only after an admin verifies the signup request.
+      setPendingMsg(
+        json?.message ||
+          "Signup request sent. Your account will be created after an admin verifies it.",
+      );
+      setErrorMsg("");
+      setName("");
+      setEmail("");
+      setPassword("");
+      setConfirmPassword("");
+      setRegistrationCode("");
+      setDesignation("");
     } catch (err) {
       setErrorMsg(err.message || "Unable to complete registration.");
     } finally {
@@ -284,6 +314,13 @@ export default function SignupClient({
             <div className="mt-4 flex items-start gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs font-medium text-destructive">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {pendingMsg && (
+            <div className="mt-4 flex items-start gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{pendingMsg}</span>
             </div>
           )}
 
@@ -386,10 +423,10 @@ export default function SignupClient({
               </div>
             </div>
 
-            {/* Programme & Dynamic Duration-Based Semester (Students) OR Designation (Faculty) */}
+            {/* Programme, Semester & Section (Students) OR Designation (Faculty) */}
             {selectedRole === "student" ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
+                <div className="sm:col-span-2">
                   <label className="mb-1.5 block text-xs font-semibold text-foreground">
                     Enrolled Programme *
                   </label>
@@ -439,6 +476,28 @@ export default function SignupClient({
                       {semesterOptions.map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                    Section *
+                  </label>
+                  <div className="relative">
+                    <Layers className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <select
+                      required
+                      value={section}
+                      onChange={(e) => setSection(e.target.value)}
+                      className="w-full rounded-xl border border-border/80 bg-background/90 py-2.5 pr-3 pl-10 text-xs font-medium text-foreground focus:border-amber-500 focus:outline-none"
+                    >
+                      <option value="">Select Section</option>
+                      {sectionOptions.map((sec) => (
+                        <option key={sec} value={sec}>
+                          {sec}
                         </option>
                       ))}
                     </select>

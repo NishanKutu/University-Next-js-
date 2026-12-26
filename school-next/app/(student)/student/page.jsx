@@ -684,6 +684,17 @@ export default function StudentDashboardPage() {
                   <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
                     {ann.summary}
                   </p>
+                  {ann.attachmentUrl && (
+                    <a
+                      href={ann.attachmentUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 hover:underline dark:text-emerald-400"
+                    >
+                      <span>{ann.attachmentName || "View attachment"}</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
                 </div>
               ))}
             </div>

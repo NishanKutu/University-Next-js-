@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useFacultyPortal } from "@/lib/useFacultyPortal";
 import { logoutSession } from "@/lib/authSession";
 import {
+  getDepartments,
   getProgrammes,
   getSemesters,
   getSubjects,
@@ -12,6 +13,7 @@ import {
   normalizeKey,
 } from "@/lib/academicCascade";
 import FacultyAcademicsPanel from "@/components/faculty/FacultyAcademicsPanel";
+import { uploadAnnouncementAttachment } from "@/lib/uploadAnnouncementAttachment";
 import { Button } from "@/components/ui/button";
 import {
   Building2,
@@ -58,6 +60,10 @@ const EMPTY_ANN_FORM = {
   targetSection: "All",
   deadlineDate: "",
   pinned: false,
+  attachmentUrl: "",
+  attachmentPublicId: "",
+  attachmentName: "",
+  attachmentType: "",
 };
 
 export default function FacultyDashboardPage() {
@@ -89,6 +95,8 @@ export default function FacultyDashboardPage() {
   const [assignForm, setAssignForm] = React.useState(EMPTY_ASSIGN_FORM);
   const [gradeInputs, setGradeInputs] = React.useState({});
   const [annForm, setAnnForm] = React.useState(EMPTY_ANN_FORM);
+  const [annFile, setAnnFile] = React.useState(null);
+  const annFileInputRef = React.useRef(null);
 
   const showBanner = (type, text) => {
     setBanner({ type, text });
@@ -148,8 +156,19 @@ export default function FacultyDashboardPage() {
   });
   const sectionOptions = Array.from(sectionSet);
 
-  // CMS cascade options for assignment & announcement forms
-  const assignProgrammes = getProgrammes(catalog, profile.department);
+  // CMS cascade options for assignment & announcement forms.
+  // Old faculty accounts can hold a department label that is not in the CMS.
+  // In that case use the first CMS department so the dropdowns have options.
+  const ownDepartment = String(profile.department || "").trim();
+  const catalogDepartments = getDepartments(catalog);
+  const formDepartment =
+    catalogDepartments.find(
+      (d) => normalizeKey(d) === normalizeKey(ownDepartment),
+    ) ||
+    catalogDepartments[0] ||
+    ownDepartment;
+
+  const assignProgrammes = getProgrammes(catalog, formDepartment);
   const assignProgramme =
     assignProgrammes.find(
       (p) => normalizeKey(p.title) === normalizeKey(assignForm.programme),
@@ -157,8 +176,8 @@ export default function FacultyDashboardPage() {
   const assignSemesters = getSemesters(assignProgramme);
   const assignSubjects = getSubjects(assignProgramme, assignForm.semester);
 
-  const annProgrammes = getProgrammes(catalog, profile.department);
-  const annSemesterOptions = getSemesterOptions(catalog, profile.department);
+  const annProgrammes = getProgrammes(catalog, formDepartment);
+  const annSemesterOptions = getSemesterOptions(catalog, formDepartment);
 
   const tabs = [
     {
@@ -253,7 +272,13 @@ export default function FacultyDashboardPage() {
         ? new Date(ann.deadlineDate).toISOString().slice(0, 10)
         : "",
       pinned: Boolean(ann.pinned),
+      attachmentUrl: ann.attachmentUrl || "",
+      attachmentPublicId: ann.attachmentPublicId || "",
+      attachmentName: ann.attachmentName || "",
+      attachmentType: ann.attachmentType || "",
     });
+    setAnnFile(null);
+    if (annFileInputRef.current) annFileInputRef.current.value = "";
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -261,11 +286,18 @@ export default function FacultyDashboardPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      const payload = { ...annForm, targetFaculty: profile.department };
+      const uploaded = await uploadAnnouncementAttachment(annFile);
+      const payload = {
+        ...annForm,
+        targetFaculty: profile.department,
+        ...(uploaded || {}),
+      };
       const res = editingAnnouncementId
         ? await updateAnnouncement(editingAnnouncementId, payload)
         : await createAnnouncement(payload);
       setAnnForm(EMPTY_ANN_FORM);
+      setAnnFile(null);
+      if (annFileInputRef.current) annFileInputRef.current.value = "";
       setEditingAnnouncementId(null);
       showBanner("success", res.message || "Announcement saved.");
     } catch (err) {
@@ -761,6 +793,8 @@ export default function FacultyDashboardPage() {
                   onClick={() => {
                     setEditingAnnouncementId(null);
                     setAnnForm(EMPTY_ANN_FORM);
+                    setAnnFile(null);
+                    if (annFileInputRef.current) annFileInputRef.current.value = "";
                   }}
                   className="text-xs text-muted-foreground"
                 >
@@ -870,6 +904,51 @@ export default function FacultyDashboardPage() {
               </div>
             </div>
 
+            <div className="flex flex-col gap-2 rounded-xl border border-dashed border-border bg-background/60 p-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <p className="font-semibold text-foreground">
+                  Attachment (optional)
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Photo, PDF, or document. Max 15 MB.
+                </p>
+                {annForm.attachmentName && !annFile && (
+                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                    Current file: {annForm.attachmentName}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={annFileInputRef}
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp,.gif,.avif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
+                  onChange={(e) => setAnnFile(e.target.files?.[0] || null)}
+                  className="max-w-full text-[11px] text-muted-foreground file:mr-2 file:cursor-pointer file:rounded-lg file:border-0 file:bg-emerald-500/15 file:px-2.5 file:py-1.5 file:text-[11px] file:font-bold file:text-emerald-700 dark:file:text-emerald-300"
+                />
+                {annForm.attachmentUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAnnForm((p) => ({
+                        ...p,
+                        attachmentUrl: "",
+                        attachmentPublicId: "",
+                        attachmentName: "",
+                        attachmentType: "",
+                      }));
+                      setAnnFile(null);
+                      if (annFileInputRef.current)
+                        annFileInputRef.current.value = "";
+                    }}
+                    className="cursor-pointer rounded-lg border border-destructive/40 px-2.5 py-1 text-[11px] font-bold text-destructive hover:bg-destructive/10"
+                  >
+                    Remove attachment
+                  </button>
+                )}
+              </div>
+            </div>
+
             <Button
               type="submit"
               disabled={busy}
@@ -906,6 +985,17 @@ export default function FacultyDashboardPage() {
                     {ann.title}
                   </h3>
                   <p className="text-xs text-muted-foreground">{ann.summary}</p>
+                  {ann.attachmentUrl && (
+                    <a
+                      href={ann.attachmentUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 hover:underline dark:text-emerald-400"
+                    >
+                      <span>{ann.attachmentName || "View attachment"}</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1">

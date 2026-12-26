@@ -1,0 +1,82 @@
+/* Themed lightGallery overrides for the event Campus Moments Gallery.
+   Matches the site's rounded cards, slate surfaces, and dynamic brand accent. */
+
+.event-gallery-theme {
+  font-family: inherit;
+}
+
+.event-gallery-theme .lg-backdrop {
+  background-color: #020617;
+}
+
+.event-gallery-theme .lg-toolbar {
+  background-image: linear-gradient(
+    180deg,
+    rgba(2, 6, 23, 0.85),
+    rgba(2, 6, 23, 0)
+  );
+}
+
+.event-gallery-theme .lg-toolbar .lg-icon,
+.event-gallery-theme .lg-counter {
+  color: #e2e8f0;
+}
+
+.event-gallery-theme .lg-counter {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.event-gallery-theme .lg-toolbar .lg-icon:hover,
+.event-gallery-theme .lg-next:hover:not(.disabled),
+.event-gallery-theme .lg-prev:hover:not(.disabled),
+.event-gallery-theme .lg-icon:focus-visible {
+  color: var(--brand-accent, #f59e0b);
+}
+
+.event-gallery-theme .lg-next,
+.event-gallery-theme .lg-prev {
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background-color: rgba(2, 6, 23, 0.75);
+  color: #f8fafc;
+  backdrop-filter: blur(10px);
+}
+
+.event-gallery-theme .lg-next:hover:not(.disabled),
+.event-gallery-theme .lg-prev:hover:not(.disabled) {
+  border-color: color-mix(
+    in srgb,
+    var(--brand-accent, #f59e0b) 55%,
+    transparent
+  );
+}
+
+.event-gallery-theme .lg-sub-html {
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.event-gallery-theme .lg-outer .lg-thumb-outer {
+  background-color: rgba(2, 6, 23, 0.78);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
+}
+
+.event-gallery-theme .lg-outer .lg-thumb-item {
+  border-radius: 8px;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+}
+
+.event-gallery-theme .lg-outer .lg-thumb-item.active,
+.event-gallery-theme .lg-outer .lg-thumb-item:hover {
+  border-color: var(--brand-accent, #f59e0b);
+}
+
+.event-gallery-theme .lg-outer .lg-thumb-item.active {
+  box-shadow: 0 0 12px
+    color-mix(in srgb, var(--brand-accent, #f59e0b) 45%, transparent);
+}

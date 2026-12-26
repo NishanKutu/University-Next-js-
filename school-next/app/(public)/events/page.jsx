@@ -45,11 +45,15 @@ export default async function EventsPage() {
     seoContext.settings,
   );
 
-  const items = Array.isArray(data)
+  const cmsItems = Array.isArray(data)
     ? data
-    : Array.isArray(data?.items) && data.items.length > 0
+    : Array.isArray(data?.items)
       ? data.items
-      : defaultTornadoItems;
+      : [];
+
+  const items = cmsItems.filter((item) => item && item.enabled !== false);
+
+  const safeItems = items.length > 0 ? items : defaultTornadoItems;
 
   const heroData = data?.hero || defaultEventsHeroData;
 
@@ -62,7 +66,7 @@ export default async function EventsPage() {
 
       <EventsFeedClient
         heroData={heroData}
-        items={items}
+        items={safeItems}
         itemsPerPage={data?.itemsPerPage || 7}
       />
     </>

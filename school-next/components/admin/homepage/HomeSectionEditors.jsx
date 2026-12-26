@@ -234,18 +234,16 @@ export function HeroEditor({ data = {}, onChange }) {
    2. CAMPUS ORBIT SECTION EDITOR (Matches CampusOrbitSection.jsx)
    ============================================================================ */
 export function OrbitEditor({ data = {}, onChange }) {
-  const posts = data.posts || [];
   const update = (key, val) => onChange({ ...data, [key]: val });
-
-  const updatePost = (idx, key, val) => {
-    update(
-      "posts",
-      posts.map((p, i) => (i === idx ? { ...p, [key]: val } : p)),
-    );
-  };
 
   return (
     <div className="space-y-6">
+      <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-muted-foreground">
+        Orbit carousel cards are filled automatically from the latest items on
+        the Events &amp; News admin page (/admin/events). Each card opens its
+        event detail page.
+      </div>
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Field label="Eyebrow">
           <input
@@ -299,90 +297,6 @@ export function OrbitEditor({ data = {}, onChange }) {
           onChange={(e) => update("subtitle", e.target.value)}
         />
       </Field>
-
-      <AdminRepeaterList
-        title="Orbit Carousel Cards"
-        addLabel="Add Orbit Card"
-        items={posts}
-        onAdd={() =>
-          update("posts", [
-            ...posts,
-            {
-              id: `post-${Date.now()}`,
-              date: "Dec 15, 2026",
-              title: "New Campus Milestone",
-              excerpt: "Describe this campus highlight...",
-              image:
-                "https://images.unsplash.com/photo-1523580494863-6f3031224c94?auto=format&fit=crop&w=800&q=80",
-              slug: "/events",
-              orbitTag: "Campus",
-            },
-          ])
-        }
-        onRemove={(idx) =>
-          update(
-            "posts",
-            posts.filter((_, i) => i !== idx),
-          )
-        }
-        onMove={(from, to) => update("posts", moveArrayItem(posts, from, to))}
-        getItemTitle={(post, idx) =>
-          `Card #${idx + 1} • ${post.title || "Untitled"}`
-        }
-        getItemSubtitle={(post) =>
-          `${post.date || ""} • ${post.orbitTag || ""}`
-        }
-        getItemThumb={(post) => post.image}
-        renderBody={(post, idx) => (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Field label="Title">
-              <input
-                className={inputCls}
-                value={post.title || ""}
-                onChange={(e) => updatePost(idx, "title", e.target.value)}
-              />
-            </Field>
-            <Field label="Date">
-              <input
-                className={inputCls}
-                value={post.date || ""}
-                onChange={(e) => updatePost(idx, "date", e.target.value)}
-              />
-            </Field>
-            <Field label="Orbit Tag">
-              <input
-                className={inputCls}
-                value={post.orbitTag || ""}
-                onChange={(e) => updatePost(idx, "orbitTag", e.target.value)}
-              />
-            </Field>
-            <div className="sm:col-span-3">
-              <ImageUploadDropzone
-                label="Orbit Card Photo"
-                folder="university_cms/orbit"
-                value={post.image || ""}
-                onChange={(url) => updatePost(idx, "image", url)}
-              />
-            </div>
-            <Field label="Link Slug">
-              <input
-                className={inputCls}
-                value={post.slug || ""}
-                onChange={(e) => updatePost(idx, "slug", e.target.value)}
-              />
-            </Field>
-            <div className="sm:col-span-2">
-              <Field label="Excerpt">
-                <input
-                  className={inputCls}
-                  value={post.excerpt || ""}
-                  onChange={(e) => updatePost(idx, "excerpt", e.target.value)}
-                />
-              </Field>
-            </div>
-          </div>
-        )}
-      />
     </div>
   );
 }
@@ -391,83 +305,17 @@ export function OrbitEditor({ data = {}, onChange }) {
    3. OUR COURSE SECTION EDITOR (Matches OurCourseSection.jsx)
    ============================================================================ */
 export function CourseEditor({ data = {}, onChange }) {
-  const levels = data.levels || [];
   const update = (key, val) => onChange({ ...data, [key]: val });
-
-  const updateLevelLabel = (lIdx, label) => {
-    update(
-      "levels",
-      levels.map((lvl, li) => (li === lIdx ? { ...lvl, label } : lvl)),
-    );
-  };
-
-  const addStream = (lIdx) => {
-    update(
-      "levels",
-      levels.map((lvl, li) =>
-        li === lIdx
-          ? {
-              ...lvl,
-              streams: [
-                ...(lvl.streams || []),
-                {
-                  id: `stream-${Date.now()}`,
-                  label: "New Stream",
-                  courses: [],
-                },
-              ],
-            }
-          : lvl,
-      ),
-    );
-  };
-
-  const removeStream = (lIdx, sIdx) => {
-    update(
-      "levels",
-      levels.map((lvl, li) =>
-        li === lIdx
-          ? {
-              ...lvl,
-              streams: (lvl.streams || []).filter((_, si) => si !== sIdx),
-            }
-          : lvl,
-      ),
-    );
-  };
-
-  const updateStreamLabel = (lIdx, sIdx, label) => {
-    update(
-      "levels",
-      levels.map((lvl, li) =>
-        li === lIdx
-          ? {
-              ...lvl,
-              streams: (lvl.streams || []).map((st, si) =>
-                si === sIdx ? { ...st, label } : st,
-              ),
-            }
-          : lvl,
-      ),
-    );
-  };
-
-  const updateStreamCourses = (lIdx, sIdx, updater) => {
-    const nextLevels = levels.map((lvl, li) => {
-      if (li !== lIdx) return lvl;
-      return {
-        ...lvl,
-        streams: (lvl.streams || []).map((st, si) => {
-          if (si !== sIdx) return st;
-          return { ...st, courses: updater(st.courses || []) };
-        }),
-      };
-    });
-    update("levels", nextLevels);
-  };
 
   return (
     <div className="space-y-6">
+      <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-muted-foreground">
+        Course cards and tabs are filled automatically from the Programmes
+        list on the Courses admin page (/admin/courses). Each level tab uses
+        the Study Level. Each stream tab uses the Department. Each card opens
+        its programme on /courses.
+      </div>
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Eyebrow">
           <input
@@ -508,219 +356,6 @@ export function CourseEditor({ data = {}, onChange }) {
         />
       </Field>
 
-      {/* Academic Levels & Streams Repeater */}
-      <AdminRepeaterList
-        title="Academic Levels (e.g. A-Level / +2, Bachelors, Masters)"
-        addLabel="Add Academic Level"
-        items={levels}
-        onAdd={() =>
-          update("levels", [
-            ...levels,
-            {
-              id: `lvl-${Date.now()}`,
-              label: "New Degree Level",
-              streams: [
-                {
-                  id: `st-${Date.now()}`,
-                  label: "General Stream",
-                  courses: [],
-                },
-              ],
-            },
-          ])
-        }
-        onRemove={
-          levels.length > 1
-            ? (lIdx) =>
-                update(
-                  "levels",
-                  levels.filter((_, li) => li !== lIdx),
-                )
-            : undefined
-        }
-        onMove={(from, to) => update("levels", moveArrayItem(levels, from, to))}
-        getItemTitle={(lvl, idx) =>
-          `Level #${idx + 1} • ${lvl.label || "Untitled Level"}`
-        }
-        getItemSubtitle={(lvl) => `${(lvl.streams || []).length} Stream(s)`}
-        renderBody={(lvl, lIdx) => (
-          <div className="space-y-5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <div className="flex-1">
-                <Field label="Level Tab Label">
-                  <input
-                    className={inputCls}
-                    value={lvl.label || ""}
-                    onChange={(e) => updateLevelLabel(lIdx, e.target.value)}
-                  />
-                </Field>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => addStream(lIdx)}
-                className="border-amber-500/40 hover:bg-amber-500/10"
-              >
-                <Plus className="mr-1.5 h-3.5 w-3.5 text-amber-500" />
-                <span>Add Stream Tab</span>
-              </Button>
-            </div>
-
-            {(lvl.streams || []).map((st, sIdx) => (
-              <div
-                key={st.id || sIdx}
-                className="space-y-4 rounded-xl border border-border/70 bg-card/60 p-4"
-              >
-                <div className="flex items-end gap-3 border-b border-border/60 pb-3">
-                  <div className="flex-1">
-                    <Field label={`Stream #${sIdx + 1} Sub-Tab Label`}>
-                      <input
-                        className={inputCls}
-                        value={st.label || ""}
-                        onChange={(e) =>
-                          updateStreamLabel(lIdx, sIdx, e.target.value)
-                        }
-                      />
-                    </Field>
-                  </div>
-                  {(lvl.streams || []).length > 1 && (
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      onClick={() => removeStream(lIdx, sIdx)}
-                      title="Remove Stream"
-                      className="h-9 w-9 text-destructive hover:bg-destructive/10"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  )}
-                </div>
-
-                <AdminRepeaterList
-                  compact
-                  title={`Courses in ${st.label || "Stream"}`}
-                  addLabel="Add Course Card"
-                  items={st.courses || []}
-                  onAdd={() =>
-                    updateStreamCourses(lIdx, sIdx, (curr) => [
-                      ...curr,
-                      {
-                        id: `crs-${Date.now()}`,
-                        prefix: "Bachelor in",
-                        title: "New Programme",
-                        subtitle: "BSc (Hons) New Programme",
-                        accentColor: "sky",
-                        slug: "/courses?course=new-programme",
-                      },
-                    ])
-                  }
-                  onRemove={(cIdx) =>
-                    updateStreamCourses(lIdx, sIdx, (curr) =>
-                      curr.filter((_, ci) => ci !== cIdx),
-                    )
-                  }
-                  onMove={(from, to) =>
-                    updateStreamCourses(lIdx, sIdx, (curr) =>
-                      moveArrayItem(curr, from, to),
-                    )
-                  }
-                  getItemTitle={(c, idx) =>
-                    `#${idx + 1} • ${c.prefix || ""} ${c.title || "New Programme"}`
-                  }
-                  getItemSubtitle={(c) => c.subtitle}
-                  renderBody={(course, cIdx) => (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
-                      <Field label="Prefix">
-                        <input
-                          className={inputCls}
-                          value={course.prefix || ""}
-                          onChange={(e) =>
-                            updateStreamCourses(lIdx, sIdx, (curr) =>
-                              curr.map((c, ci) =>
-                                ci === cIdx
-                                  ? { ...c, prefix: e.target.value }
-                                  : c,
-                              ),
-                            )
-                          }
-                        />
-                      </Field>
-                      <Field label="Course Title">
-                        <input
-                          className={inputCls}
-                          value={course.title || ""}
-                          onChange={(e) =>
-                            updateStreamCourses(lIdx, sIdx, (curr) =>
-                              curr.map((c, ci) =>
-                                ci === cIdx
-                                  ? { ...c, title: e.target.value }
-                                  : c,
-                              ),
-                            )
-                          }
-                        />
-                      </Field>
-                      <Field label="Subtitle">
-                        <input
-                          className={inputCls}
-                          value={course.subtitle || ""}
-                          onChange={(e) =>
-                            updateStreamCourses(lIdx, sIdx, (curr) =>
-                              curr.map((c, ci) =>
-                                ci === cIdx
-                                  ? { ...c, subtitle: e.target.value }
-                                  : c,
-                              ),
-                            )
-                          }
-                        />
-                      </Field>
-                      <Field label="Card Accent">
-                        <select
-                          className={inputCls}
-                          value={course.accentColor || "sky"}
-                          onChange={(e) =>
-                            updateStreamCourses(lIdx, sIdx, (curr) =>
-                              curr.map((c, ci) =>
-                                ci === cIdx
-                                  ? { ...c, accentColor: e.target.value }
-                                  : c,
-                              ),
-                            )
-                          }
-                        >
-                          <option value="rose">Rose</option>
-                          <option value="amber">Amber</option>
-                          <option value="emerald">Emerald</option>
-                          <option value="sky">Sky</option>
-                        </select>
-                      </Field>
-                      <Field label="Destination Route">
-                        <input
-                          className={inputCls}
-                          placeholder="/courses?course=bsc-hons-computing"
-                          value={course.slug || ""}
-                          onChange={(e) =>
-                            updateStreamCourses(lIdx, sIdx, (curr) =>
-                              curr.map((c, ci) =>
-                                ci === cIdx
-                                  ? { ...c, slug: e.target.value }
-                                  : c,
-                              ),
-                            )
-                          }
-                        />
-                      </Field>
-                    </div>
-                  )}
-                />
-              </div>
-            ))}
-          </div>
-        )}
-      />
     </div>
   );
 }
@@ -1830,18 +1465,16 @@ export function StoriesEditor({ data = {}, onChange }) {
    8. NEWS & EVENTS CAROUSEL EDITOR (Matches NewsEventsSection.jsx)
    ============================================================================ */
 export function NewsEventsEditor({ data = {}, onChange }) {
-  const items = data.items || [];
   const update = (key, val) => onChange({ ...data, [key]: val });
-
-  const updateItem = (idx, key, val) => {
-    update(
-      "items",
-      items.map((item, i) => (i === idx ? { ...item, [key]: val } : item)),
-    );
-  };
 
   return (
     <div className="space-y-6">
+      <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-muted-foreground">
+        Story cards are filled automatically from the latest items on the
+        Events &amp; News admin page (/admin/events). Each card opens its event
+        detail page.
+      </div>
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Field label="Eyebrow">
           <input
@@ -1888,90 +1521,6 @@ export function NewsEventsEditor({ data = {}, onChange }) {
           onChange={(e) => update("subtitle", e.target.value)}
         />
       </Field>
-
-      <AdminRepeaterList
-        title="Orbital Carousel Stories"
-        addLabel="Add Story Card"
-        items={items}
-        onAdd={() =>
-          update("items", [
-            ...items,
-            {
-              id: `ne-${Date.now()}`,
-              date: "Dec 10, 2026",
-              category: "Campus Life",
-              title: "New Campus Announcement",
-              excerpt: "Short summary for the home page orbital carousel...",
-              image:
-                "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=800&q=80",
-              slug: "/events",
-            },
-          ])
-        }
-        onRemove={(idx) =>
-          update(
-            "items",
-            items.filter((_, i) => i !== idx),
-          )
-        }
-        onMove={(from, to) => update("items", moveArrayItem(items, from, to))}
-        getItemTitle={(item, idx) =>
-          `Story #${idx + 1} • ${item.title || "Untitled"}`
-        }
-        getItemSubtitle={(item) =>
-          `${item.date || ""} • ${item.category || ""}`
-        }
-        getItemThumb={(item) => item.image}
-        renderBody={(item, idx) => (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Field label="Title">
-              <input
-                className={inputCls}
-                value={item.title || ""}
-                onChange={(e) => updateItem(idx, "title", e.target.value)}
-              />
-            </Field>
-            <Field label="Date">
-              <input
-                className={inputCls}
-                value={item.date || ""}
-                onChange={(e) => updateItem(idx, "date", e.target.value)}
-              />
-            </Field>
-            <Field label="Category (Builds Filter Tabs)">
-              <input
-                className={inputCls}
-                value={item.category || ""}
-                onChange={(e) => updateItem(idx, "category", e.target.value)}
-              />
-            </Field>
-            <div className="sm:col-span-3">
-              <ImageUploadDropzone
-                label="Event Cover Photo"
-                folder="university_cms/events"
-                value={item.image || ""}
-                onChange={(url) => updateItem(idx, "image", url)}
-              />
-            </div>
-            <Field label="Link Slug">
-              <input
-                className={inputCls}
-                value={item.slug || ""}
-                onChange={(e) => updateItem(idx, "slug", e.target.value)}
-              />
-            </Field>
-            <div className="sm:col-span-2">
-              <Field label="Excerpt">
-                <input
-                  className={inputCls}
-                  value={item.excerpt || ""}
-                  onChange={(e) => updateItem(idx, "excerpt", e.target.value)}
-                />
-              </Field>
-            </div>
-          </div>
-        )}
-      />
     </div>
   );
 }

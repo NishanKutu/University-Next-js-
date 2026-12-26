@@ -45,6 +45,13 @@ export default function ScholarshipsPageEditorClient({ initialData = {} }) {
       calculator: {
         ...defaultScholarshipsPageData.calculator,
         ...(raw.calculator || {}),
+        meritBands: Array.isArray(raw.calculator?.meritBands)
+          ? raw.calculator.meritBands
+          : defaultScholarshipsPageData.calculator.meritBands,
+        belowThreshold: {
+          ...defaultScholarshipsPageData.calculator.belowThreshold,
+          ...(raw.calculator?.belowThreshold || {}),
+        },
       },
       processSteps: Array.isArray(raw.processSteps)
         ? raw.processSteps

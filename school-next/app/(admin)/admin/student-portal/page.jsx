@@ -12,6 +12,7 @@ import {
   normalizeKey,
 } from "@/lib/academicCascade";
 import AdminBoardExamPanel from "@/components/admin/AdminBoardExamPanel";
+import { uploadAnnouncementAttachment } from "@/lib/uploadAnnouncementAttachment";
 import { Button } from "@/components/ui/button";
 import {
   Award,
@@ -27,6 +28,9 @@ import {
   AlertCircle,
   ExternalLink,
   RotateCcw,
+  GraduationCap,
+  Users,
+  Search,
 } from "lucide-react";
 
 const TABS = [
@@ -35,6 +39,7 @@ const TABS = [
   { id: "announcements", label: "Announcements", icon: Bell },
   { id: "assignments", label: "Assignments", icon: FileText },
   { id: "faculty-courses", label: "Faculty & Courses", icon: BookOpen },
+  { id: "semester-promotion", label: "Semester Promotion", icon: GraduationCap },
 ];
 
 const DEFAULT_STUDENT_PORTAL_CMS = {
@@ -212,11 +217,31 @@ export default function AdminStudentPortalPage() {
   const [catalog, setCatalog] = React.useState({});
   const [availableSections, setAvailableSections] = React.useState([]);
   const [records, setRecords] = React.useState([]);
+  const [students, setStudents] = React.useState([]);
   const [announcements, setAnnouncements] = React.useState([]);
   const [assignments, setAssignments] = React.useState([]);
 
+  // Classroom semester promotion draft
+  const [promo, setPromo] = React.useState({
+    department: "",
+    programme: "",
+    semester: "",
+    section: "",
+    targetSemester: "",
+  });
+
   // Draft edits for records (keyed by record._id)
   const [academicDrafts, setAcademicDrafts] = React.useState({});
+
+  // Attendance & Grades filters
+  const [academicFilter, setAcademicFilter] = React.useState({
+    department: "",
+    programme: "",
+    semester: "",
+    section: "",
+    subject: "",
+    search: "",
+  });
 
   // New Announcement form
   const [newAnn, setNewAnn] = React.useState({
@@ -232,6 +257,8 @@ export default function AdminStudentPortalPage() {
     ctaLink: "",
     pinned: false,
   });
+  const [newAnnFile, setNewAnnFile] = React.useState(null);
+  const newAnnFileInputRef = React.useRef(null);
 
   // New Assignment form
   const [newAssign, setNewAssign] = React.useState({
@@ -272,6 +299,7 @@ export default function AdminStudentPortalPage() {
       setCatalog(json.catalog || {});
       setAvailableSections(json.availableSections || []);
       setRecords(json.academicRecords || []);
+      setStudents(json.students || []);
       setAnnouncements(json.announcements || []);
       setAssignments(json.assignments || []);
 
@@ -312,6 +340,168 @@ export default function AdminStudentPortalPage() {
   );
   const annProgrammes = getProgrammes(catalog, newAnn.targetFaculty);
   const annSemesterOptions = getSemesterOptions(catalog, newAnn.targetFaculty);
+
+  // Semester promotion filters and options come from real student accounts.
+  const promoMatchesClass = (s, opts = promo) =>
+    (!opts.department ||
+      normalizeKey(s.department) === normalizeKey(opts.department)) &&
+    (!opts.programme ||
+      normalizeKey(s.programme) === normalizeKey(opts.programme)) &&
+    (!opts.semester || normalizeKey(s.semester) === normalizeKey(opts.semester));
+
+  const promoDepartments = Array.from(
+    new Set(
+      students
+        .map((s) => String(s.department || "").trim())
+        .filter(Boolean),
+    ),
+  ).sort();
+  const promoProgrammes = Array.from(
+    new Set(
+      students
+        .filter((s) => promoMatchesClass(s, { ...promo, programme: "", semester: "" }))
+        .map((s) => String(s.programme || "").trim())
+        .filter(Boolean),
+    ),
+  ).sort();
+  const promoCurrentSemesters = Array.from(
+    new Set(
+      students
+        .filter((s) => promoMatchesClass(s, { ...promo, semester: "" }))
+        .map((s) => String(s.semester || "").trim())
+        .filter(Boolean),
+    ),
+  ).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const promoSections = Array.from(
+    new Set(
+      students
+        .filter((s) => promoMatchesClass(s))
+        .map((s) => String(s.section || "").trim())
+        .filter(Boolean),
+    ),
+  ).sort();
+  const promoMatchedStudents = students.filter(
+    (s) =>
+      promoMatchesClass(s) &&
+      (!promo.section ||
+        normalizeKey(s.section) === normalizeKey(promo.section)),
+  );
+
+  const promoTargetOptions = (() => {
+    const opts = new Set();
+    getSemesterOptions(catalog, promo.department, promo.programme).forEach((s) =>
+      opts.add(s),
+    );
+    if (opts.size === 0) {
+      for (let i = 1; i <= 8; i += 1) opts.add(`Semester ${i}`);
+    }
+    return Array.from(opts).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true }),
+    );
+  })();
+
+  // Attendance & Grades filter helpers (fields come from the record, with the
+  // linked student profile as fallback for older rows).
+  const recordMeta = (rec) => ({
+    department: String(rec.department || rec.studentId?.department || "").trim(),
+    programme: String(rec.programme || rec.studentId?.programme || "").trim(),
+    semester: String(rec.semester || rec.studentId?.semester || "").trim(),
+    section: String(rec.section || rec.studentId?.section || "").trim(),
+    subject: `${rec.courseCode || ""} • ${rec.courseTitle || ""}`.trim(),
+  });
+
+  const academicMatches = (rec, opts = academicFilter) => {
+    const meta = recordMeta(rec);
+    const needle = String(opts.search || "").trim().toLowerCase();
+    return (
+      (!opts.department ||
+        normalizeKey(meta.department) === normalizeKey(opts.department)) &&
+      (!opts.programme ||
+        normalizeKey(meta.programme) === normalizeKey(opts.programme)) &&
+      (!opts.semester ||
+        normalizeKey(meta.semester) === normalizeKey(opts.semester)) &&
+      (!opts.section || normalizeKey(meta.section) === normalizeKey(opts.section)) &&
+      (!opts.subject || normalizeKey(meta.subject) === normalizeKey(opts.subject)) &&
+      (!needle ||
+        [
+          rec.studentId?.name,
+          rec.studentId?.email,
+          rec.studentId?.registrationCode,
+          rec.courseCode,
+          rec.courseTitle,
+        ]
+          .map((v) => String(v || "").toLowerCase())
+          .some((v) => v.includes(needle)))
+    );
+  };
+
+  const uniqueSorted = (values) =>
+    Array.from(new Set(values.filter(Boolean))).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true }),
+    );
+
+  const academicDepartments = uniqueSorted(
+    records.map((r) => recordMeta(r).department),
+  );
+  const academicProgrammes = uniqueSorted(
+    records
+      .filter((r) =>
+        academicMatches(r, {
+          ...academicFilter,
+          programme: "",
+          semester: "",
+          section: "",
+          subject: "",
+          search: "",
+        }),
+      )
+      .map((r) => recordMeta(r).programme),
+  );
+  const academicSemesters = uniqueSorted(
+    records
+      .filter((r) =>
+        academicMatches(r, {
+          ...academicFilter,
+          semester: "",
+          section: "",
+          subject: "",
+          search: "",
+        }),
+      )
+      .map((r) => recordMeta(r).semester),
+  );
+  const academicSections = uniqueSorted(
+    records
+      .filter((r) =>
+        academicMatches(r, {
+          ...academicFilter,
+          section: "",
+          subject: "",
+          search: "",
+        }),
+      )
+      .map((r) => recordMeta(r).section),
+  );
+  const academicSubjects = uniqueSorted(
+    records
+      .filter((r) =>
+        academicMatches(r, {
+          ...academicFilter,
+          subject: "",
+          search: "",
+        }),
+      )
+      .map((r) => recordMeta(r).subject),
+  );
+  const filteredRecords = records.filter((rec) => academicMatches(rec));
+  const hasAcademicFilter = Boolean(
+    academicFilter.department ||
+      academicFilter.programme ||
+      academicFilter.semester ||
+      academicFilter.section ||
+      academicFilter.subject ||
+      academicFilter.search.trim(),
+  );
 
   // CMS state updaters
   const updateCmsTop = (key, value) => {
@@ -373,13 +563,14 @@ export default function AdminStudentPortalPage() {
     e.preventDefault();
     setSavingId("new-ann");
     try {
+      const uploaded = await uploadAnnouncementAttachment(newAnnFile);
       const res = await fetch(
         `${API_BASE_URL}/admin/student-portal/announcements`,
         {
           method: "POST",
           credentials: "include",
           headers: getAuthHeaders(),
-          body: JSON.stringify(newAnn),
+          body: JSON.stringify({ ...newAnn, ...(uploaded || {}) }),
         },
       );
       const json = await res.json();
@@ -398,6 +589,8 @@ export default function AdminStudentPortalPage() {
         ctaLink: "",
         pinned: false,
       });
+      setNewAnnFile(null);
+      if (newAnnFileInputRef.current) newAnnFileInputRef.current.value = "";
       showBanner("success", "Announcement published.");
     } catch (err) {
       showBanner("error", err.message);
@@ -476,6 +669,62 @@ export default function AdminStudentPortalPage() {
       showBanner("success", "Assignment deleted.");
     } catch (err) {
       showBanner("error", err.message);
+    }
+  };
+
+  const handlePromoteSemester = async () => {
+    if (!promo.semester || !promo.targetSemester) {
+      showBanner(
+        "error",
+        "Select the current semester and the new semester.",
+      );
+      return;
+    }
+    if (normalizeKey(promo.semester) === normalizeKey(promo.targetSemester)) {
+      showBanner(
+        "error",
+        "New semester must be different from the current semester.",
+      );
+      return;
+    }
+    if (promoMatchedStudents.length === 0) {
+      showBanner("error", "No students match the selected group.");
+      return;
+    }
+
+    const confirmed =
+      typeof window === "undefined" ||
+      window.confirm(
+        `Move ${promoMatchedStudents.length} student(s) from ${promo.semester} to ${promo.targetSemester}?`,
+      );
+    if (!confirmed) return;
+
+    setSavingId("semester-promotion");
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/admin/student-portal/classroom-semester`,
+        {
+          method: "PUT",
+          credentials: "include",
+          headers: getAuthHeaders(),
+          body: JSON.stringify({
+            department: promo.department,
+            programme: promo.programme,
+            currentSemester: promo.semester,
+            section: promo.section,
+            targetSemester: promo.targetSemester,
+          }),
+        },
+      );
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message || "Semester update failed.");
+      await fetchOverview({ silent: true });
+      setPromo((prev) => ({ ...prev, targetSemester: "" }));
+      showBanner("success", json.message || "Semester updated.");
+    } catch (err) {
+      showBanner("error", err.message);
+    } finally {
+      setSavingId("");
     }
   };
 
@@ -579,30 +828,194 @@ export default function AdminStudentPortalPage() {
           showBanner={showBanner}
         />
       ) : activeTab === "academics" ? (
-        <div className="overflow-hidden rounded-3xl border border-border/80 bg-card/90 shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border/70 bg-background/60 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                <tr>
-                  <th className="px-4 py-3.5">Student & Subject</th>
-                  <th className="px-4 py-3.5">Attended / Total</th>
-                  <th className="px-4 py-3.5">Internal (100)</th>
-                  <th className="px-4 py-3.5">Practical (100)</th>
-                  <th className="px-4 py-3.5">Grade</th>
-                  <th className="px-4 py-3.5 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {records.map((rec) => {
+        <div className="space-y-4">
+          <div className="rounded-3xl border border-border/80 bg-card/90 p-4 shadow-xs sm:p-5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6 xl:grid-cols-7">
+              <div className="relative lg:col-span-2">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="text"
+                  placeholder="Search student, code, or subject..."
+                  value={academicFilter.search}
+                  onChange={(e) =>
+                    setAcademicFilter((prev) => ({
+                      ...prev,
+                      search: e.target.value,
+                    }))
+                  }
+                  className="w-full rounded-xl border border-border bg-background py-2 pr-3 pl-8 text-xs text-foreground focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+              <select
+                value={academicFilter.department}
+                onChange={(e) =>
+                  setAcademicFilter((prev) => ({
+                    ...prev,
+                    department: e.target.value,
+                    programme: "",
+                    semester: "",
+                    section: "",
+                  }))
+                }
+                className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+              >
+                <option value="">All Departments</option>
+                {academicDepartments.map((dept) => (
+                  <option key={dept} value={dept}>
+                    {dept}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={academicFilter.programme}
+                onChange={(e) =>
+                  setAcademicFilter((prev) => ({
+                    ...prev,
+                    programme: e.target.value,
+                    semester: "",
+                    section: "",
+                    subject: "",
+                  }))
+                }
+                className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+              >
+                <option value="">All Programmes</option>
+                {academicProgrammes.map((prog) => (
+                  <option key={prog} value={prog}>
+                    {prog}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={academicFilter.semester}
+                onChange={(e) =>
+                  setAcademicFilter((prev) => ({
+                    ...prev,
+                    semester: e.target.value,
+                    section: "",
+                    subject: "",
+                  }))
+                }
+                className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+              >
+                <option value="">All Semesters</option>
+                {academicSemesters.map((sem) => (
+                  <option key={sem} value={sem}>
+                    {sem}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={academicFilter.section}
+                onChange={(e) =>
+                  setAcademicFilter((prev) => ({
+                    ...prev,
+                    section: e.target.value,
+                    subject: "",
+                  }))
+                }
+                className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+              >
+                <option value="">All Sections</option>
+                {academicSections.map((sec) => (
+                  <option key={sec} value={sec}>
+                    {sec}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={academicFilter.subject}
+                onChange={(e) =>
+                  setAcademicFilter((prev) => ({
+                    ...prev,
+                    subject: e.target.value,
+                  }))
+                }
+                className="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+              >
+                <option value="">All Subjects</option>
+                {academicSubjects.map((sub) => (
+                  <option key={sub} value={sub}>
+                    {sub}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+              <span>
+                Showing {filteredRecords.length} of {records.length} record
+                {records.length === 1 ? "" : "s"}
+              </span>
+              {hasAcademicFilter && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    setAcademicFilter({
+                      department: "",
+                      programme: "",
+                      semester: "",
+                      section: "",
+                      subject: "",
+                      search: "",
+                    })
+                  }
+                  className="h-7 rounded-full px-3 text-[11px] font-bold"
+                >
+                  <RotateCcw className="mr-1 h-3 w-3" />
+                  <span>Clear Filters</span>
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-3xl border border-border/80 bg-card/90 shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-border/70 bg-background/60 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                  <tr>
+                    <th className="px-4 py-3.5">Student & Subject</th>
+                    <th className="px-4 py-3.5">Attended / Total</th>
+                    <th className="px-4 py-3.5">Internal (100)</th>
+                    <th className="px-4 py-3.5">Practical (100)</th>
+                    <th className="px-4 py-3.5">Grade</th>
+                    <th className="px-4 py-3.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {filteredRecords.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="px-4 py-10 text-center text-xs text-muted-foreground"
+                      >
+                        {records.length === 0
+                          ? portalCms.academics.emptyMessage
+                          : "No attendance or grade records match the selected filters."}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredRecords.map((rec) => {
                   const d = academicDrafts[rec._id] || {};
                   return (
                     <tr key={rec._id}>
                       <td className="px-4 py-3">
-                        <p className="font-bold text-foreground">
-                          {rec.studentId?.name || "Student"}
+                        <p className="flex flex-wrap items-center gap-1.5 font-bold text-foreground">
+                          <span>{rec.studentId?.name || "Deleted account"}</span>
+                          {!rec.studentId && (
+                            <span className="rounded-full bg-destructive/15 px-2 py-0.5 text-[10px] font-bold text-destructive">
+                              Deleted student account
+                            </span>
+                          )}
                         </p>
                         <p className="text-[11px] text-muted-foreground">
                           {rec.courseCode} • {rec.courseTitle}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground/80">
+                          {[recordMeta(rec).department, recordMeta(rec).programme, recordMeta(rec).semester, recordMeta(rec).section]
+                            .filter(Boolean)
+                            .join(" • ")}
                         </p>
                       </td>
                       <td className="px-4 py-3">
@@ -701,9 +1114,11 @@ export default function AdminStudentPortalPage() {
                       </td>
                     </tr>
                   );
-                })}
-              </tbody>
-            </table>
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       ) : activeTab === "announcements" ? (
@@ -810,6 +1225,18 @@ export default function AdminStudentPortalPage() {
               }
               className="rounded-xl border border-border bg-background px-3 py-2 text-xs sm:col-span-2 lg:col-span-4"
             />
+            <div className="flex flex-col gap-1 rounded-xl border border-dashed border-border bg-background/60 p-2 text-xs sm:col-span-2 lg:col-span-3">
+              <span className="text-[11px] font-semibold text-foreground">
+                Attachment (optional): photo, PDF, or document
+              </span>
+              <input
+                ref={newAnnFileInputRef}
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp,.gif,.avif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
+                onChange={(e) => setNewAnnFile(e.target.files?.[0] || null)}
+                className="max-w-full text-[11px] text-muted-foreground file:mr-2 file:cursor-pointer file:rounded-lg file:border-0 file:bg-emerald-500/15 file:px-2.5 file:py-1.5 file:text-[11px] file:font-bold file:text-emerald-700 dark:file:text-emerald-300"
+              />
+            </div>
             <Button
               type="submit"
               disabled={savingId === "new-ann"}
@@ -834,6 +1261,17 @@ export default function AdminStudentPortalPage() {
                     {ann.title}
                   </p>
                   <p className="text-xs text-muted-foreground">{ann.summary}</p>
+                  {ann.attachmentUrl && (
+                    <a
+                      href={ann.attachmentUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 hover:underline dark:text-emerald-400"
+                    >
+                      <span>{ann.attachmentName || "View attachment"}</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
                 </div>
                 <Button
                   type="button"
@@ -1024,6 +1462,216 @@ export default function AdminStudentPortalPage() {
                 </Button>
               </div>
             ))}
+          </div>
+        </div>
+      ) : activeTab === "semester-promotion" ? (
+        <div className="space-y-6">
+          <div className="rounded-3xl border border-border/80 bg-card/90 p-5 shadow-xs sm:p-6">
+            <h2 className="flex items-center gap-2 text-sm font-extrabold text-foreground">
+              <GraduationCap className="h-4 w-4 text-emerald-500" />
+              <span>Promote a Classroom to a New Semester</span>
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Choose the student group by department, programme, current
+              semester, and section. All matching students move to the new
+              semester at once. Their past attendance and grade records stay
+              unchanged.
+            </p>
+
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                  Department
+                </label>
+                <select
+                  value={promo.department}
+                  onChange={(e) =>
+                    setPromo({
+                      ...promo,
+                      department: e.target.value,
+                      programme: "",
+                      semester: "",
+                      section: "",
+                      targetSemester: "",
+                    })
+                  }
+                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs"
+                >
+                  <option value="">All Departments</option>
+                  {promoDepartments.map((dept) => (
+                    <option key={dept} value={dept}>
+                      {dept}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                  Programme
+                </label>
+                <select
+                  value={promo.programme}
+                  onChange={(e) =>
+                    setPromo({
+                      ...promo,
+                      programme: e.target.value,
+                      semester: "",
+                      section: "",
+                      targetSemester: "",
+                    })
+                  }
+                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs"
+                >
+                  <option value="">All Programmes</option>
+                  {promoProgrammes.map((prog) => (
+                    <option key={prog} value={prog}>
+                      {prog}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                  Current Semester
+                </label>
+                <select
+                  value={promo.semester}
+                  onChange={(e) =>
+                    setPromo({
+                      ...promo,
+                      semester: e.target.value,
+                      section: "",
+                      targetSemester: "",
+                    })
+                  }
+                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs"
+                >
+                  <option value="">Select Semester...</option>
+                  {promoCurrentSemesters.map((sem) => (
+                    <option key={sem} value={sem}>
+                      {sem}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                  Section
+                </label>
+                <select
+                  value={promo.section}
+                  onChange={(e) =>
+                    setPromo({ ...promo, section: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs"
+                >
+                  <option value="">All Sections</option>
+                  {promoSections.map((sec) => (
+                    <option key={sec} value={sec}>
+                      {sec}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                  New Semester
+                </label>
+                <select
+                  value={promo.targetSemester}
+                  disabled={!promo.semester}
+                  onChange={(e) =>
+                    setPromo({ ...promo, targetSemester: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs disabled:opacity-50"
+                >
+                  <option value="">Select New Semester...</option>
+                  {promoTargetOptions
+                    .filter((sem) => sem !== promo.semester)
+                    .map((sem) => (
+                      <option key={sem} value={sem}>
+                        {sem}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+
+            {promo.semester && (
+              <div className="mt-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
+                    <Users className="h-4 w-4 text-emerald-500" />
+                    <span>
+                      {promoMatchedStudents.length} matching student
+                      {promoMatchedStudents.length === 1 ? "" : "s"}
+                    </span>
+                  </span>
+                  <Button
+                    type="button"
+                    disabled={
+                      savingId === "semester-promotion" ||
+                      !promo.targetSemester ||
+                      promoMatchedStudents.length === 0
+                    }
+                    onClick={handlePromoteSemester}
+                    className="rounded-full bg-emerald-500 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                  >
+                    {savingId === "semester-promotion" ? (
+                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <GraduationCap className="mr-1.5 h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {promo.targetSemester
+                        ? `Move to ${promo.targetSemester}`
+                        : "Move to New Semester"}
+                    </span>
+                  </Button>
+                </div>
+
+                {promoMatchedStudents.length === 0 ? (
+                  <p className="rounded-xl border border-border/70 bg-background/60 px-4 py-3 text-xs text-muted-foreground">
+                    No students match this group.
+                  </p>
+                ) : (
+                  <div className="max-h-72 overflow-auto rounded-2xl border border-border/70">
+                    <table className="w-full text-left text-xs">
+                      <thead className="sticky top-0 border-b border-border/70 bg-background/95 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                        <tr>
+                          <th className="px-4 py-2.5">Student</th>
+                          <th className="px-4 py-2.5">Email</th>
+                          <th className="px-4 py-2.5">Registration</th>
+                          <th className="px-4 py-2.5">Section</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/60">
+                        {promoMatchedStudents.map((st) => (
+                          <tr key={st._id}>
+                            <td className="px-4 py-2 font-semibold text-foreground">
+                              {st.name || "Student"}
+                            </td>
+                            <td className="px-4 py-2 text-muted-foreground">
+                              {st.email || "—"}
+                            </td>
+                            <td className="px-4 py-2 font-mono text-muted-foreground">
+                              {st.registrationCode || "—"}
+                            </td>
+                            <td className="px-4 py-2 text-muted-foreground">
+                              {st.section || "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       ) : (

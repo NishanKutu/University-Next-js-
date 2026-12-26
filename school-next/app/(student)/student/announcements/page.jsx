@@ -12,6 +12,7 @@ import {
   FileCheck2,
   Sparkles,
   Megaphone,
+  ExternalLink,
 } from "lucide-react";
 
 const CATEGORY_STYLES = {
@@ -165,6 +166,34 @@ export default function StudentAnnouncementsPage() {
                     <p className="max-w-3xl text-xs leading-relaxed text-muted-foreground">
                       {item.summary}
                     </p>
+
+                    {item.attachmentUrl &&
+                      (item.attachmentType === "image" ? (
+                        <a
+                          href={item.attachmentUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-2 block w-fit"
+                        >
+                          <img
+                            src={item.attachmentUrl}
+                            alt={item.attachmentName || "Notice attachment"}
+                            className="max-h-72 max-w-full rounded-xl border border-border/80 object-contain"
+                          />
+                        </a>
+                      ) : (
+                        <a
+                          href={item.attachmentUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-2 inline-flex w-fit items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-1.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                        >
+                          <span>
+                            {item.attachmentName || "View attachment"}
+                          </span>
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      ))}
 
                     <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-muted-foreground">
                       <span>Posted by {item.postedBy}</span>

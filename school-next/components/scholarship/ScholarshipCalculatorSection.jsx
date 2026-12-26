@@ -16,12 +16,81 @@ export default function ScholarshipCalculatorSection({
   calculatorConfig = defaultScholarshipsPageData.calculator,
   programs = defaultScholarshipsPageData.programs,
 }) {
+  const rawMinScore = Number(calculatorConfig?.minScore);
+  const rawMaxScore = Number(calculatorConfig?.maxScore);
+  const minScore = Number.isFinite(rawMinScore)
+    ? Math.max(0, Math.min(99, rawMinScore))
+    : 50;
+  const maxScore = Number.isFinite(rawMaxScore)
+    ? Math.max(minScore + 1, Math.min(100, rawMaxScore))
+    : 100;
+
+  const clampToRange = (value) =>
+    Math.max(minScore, Math.min(maxScore, Number(value) || 0));
+
   const [studyLevel, setStudyLevel] = React.useState("Undergraduate");
-  const [scorePercent, setScorePercent] = React.useState(82);
+  const [scorePercent, setScorePercent] = React.useState(() => clampToRange(82));
+
+  React.useEffect(() => {
+    setScorePercent((prev) =>
+      Math.max(minScore, Math.min(maxScore, prev)),
+    );
+  }, [minScore, maxScore]);
 
   const baseTuition = Number(calculatorConfig?.baseAnnualTuitionNpr) || 320000;
+  const benefitLabel =
+    calculatorConfig?.benefitLabel ||
+    "Estimated Annual Tuition Benefit";
+  const matchLabelPrefix =
+    calculatorConfig?.matchLabelPrefix || "Top Match";
+  const eligibleAwardsLabel =
+    calculatorConfig?.eligibleAwardsLabel || "Eligible Awards at Your Score:";
+  const resultCtaLabel =
+    calculatorConfig?.resultCtaLabel || "Request Official Assessment";
+  const resultCtaLink = calculatorConfig?.resultCtaLink || "/contact";
+  const belowDefaults = defaultScholarshipsPageData.calculator.belowThreshold;
+  const belowThreshold = {
+    ...belowDefaults,
+    ...(calculatorConfig?.belowThreshold || {}),
+  };
+  const belowMessage = String(belowThreshold.message || "")
+    .replaceAll("{minScore}", String(minScore))
+    .replaceAll("{maxScore}", String(maxScore));
 
   const gpaEquivalent = ((scorePercent / 100) * 4).toFixed(2);
+
+  const meritBands = React.useMemo(() => {
+    const list = Array.isArray(calculatorConfig?.meritBands)
+      ? calculatorConfig.meritBands
+      : [];
+    const toNum = (val, fallback) => {
+      if (val === "" || val === null || val === undefined) return fallback;
+      const num = Number(val);
+      return Number.isFinite(num) ? num : fallback;
+    };
+    return list
+      .map((band) => ({
+        min: Math.max(0, Math.min(100, toNum(band.minScore, 0))),
+        max: Math.max(0, Math.min(100, toNum(band.maxScore, 100))),
+        waiver: Math.max(0, Math.min(100, toNum(band.waiverPercent, 0))),
+        label: band.label || "",
+        resultMessage: band.resultMessage || "",
+      }))
+      .filter((band) => band.max >= band.min);
+  }, [calculatorConfig?.meritBands]);
+
+  const matchingBand = React.useMemo(() => {
+    if (meritBands.length === 0) return null;
+    return (
+      meritBands
+        .filter(
+          (band) => scorePercent >= band.min && scorePercent <= band.max,
+        )
+        .sort((a, b) => b.waiver - a.waiver)[0] || null
+    );
+  }, [meritBands, scorePercent]);
+
+  const usesMeritBands = meritBands.length > 0;
 
   const matchingPrograms = React.useMemo(() => {
     const list =
@@ -42,12 +111,21 @@ export default function ScholarshipCalculatorSection({
   }, [programs, studyLevel, scorePercent]);
 
   const bestMatch = matchingPrograms[0] || null;
-  const maxWaiverPercent = bestMatch
+  const maxProgramWaiver = bestMatch
     ? Number(bestMatch.coveragePercent) || 0
     : 0;
+  const maxWaiverPercent = usesMeritBands
+    ? matchingBand
+      ? matchingBand.waiver
+      : 0
+    : maxProgramWaiver;
+  const hasResult = usesMeritBands ? Boolean(matchingBand) : Boolean(bestMatch);
   const estimatedAnnualSavings = Math.round(
     (baseTuition * maxWaiverPercent) / 100,
   );
+
+  const gpaAt = (value) => ((value / 100) * 4).toFixed(1);
+  const midScore = Math.round((minScore + maxScore) / 2);
 
   return (
     <section
@@ -114,8 +192,8 @@ export default function ScholarshipCalculatorSection({
                 <input
                   id="scholarship-score-slider"
                   type="range"
-                  min={50}
-                  max={100}
+                  min={minScore}
+                  max={maxScore}
                   step={1}
                   value={scorePercent}
                   onChange={(e) => setScorePercent(Number(e.target.value))}
@@ -123,9 +201,15 @@ export default function ScholarshipCalculatorSection({
                 />
 
                 <div className="mt-1.5 flex justify-between text-[11px] text-muted-foreground">
-                  <span>50% (2.0 GPA)</span>
-                  <span>75% (3.0 GPA)</span>
-                  <span>100% (4.0 GPA)</span>
+                  <span>
+                    {minScore}% ({gpaAt(minScore)} GPA)
+                  </span>
+                  <span>
+                    {midScore}% ({gpaAt(midScore)} GPA)
+                  </span>
+                  <span>
+                    {maxScore}% ({gpaAt(maxScore)} GPA)
+                  </span>
                 </div>
               </div>
             </div>
@@ -133,16 +217,20 @@ export default function ScholarshipCalculatorSection({
             {/* Right 6 Cols: Live Result Card */}
             <div className="lg:col-span-6">
               <div className="rounded-2xl border border-border/85 bg-background/90 p-6 shadow-lg backdrop-blur-md sm:p-7">
-                {bestMatch ? (
+                {hasResult ? (
                   <>
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-emerald-600 uppercase dark:text-emerald-400">
                         <Sparkles className="h-3.5 w-3.5" />
                         <span>
-                          {matchingPrograms.length} Matching{" "}
-                          {matchingPrograms.length === 1
-                            ? "Programme"
-                            : "Programmes"}
+                          {usesMeritBands
+                            ? matchingBand?.label ||
+                              `Merit Award (${matchingBand?.min}%–${matchingBand?.max}%)`
+                            : `${matchingPrograms.length} Matching ${
+                                matchingPrograms.length === 1
+                                  ? "Programme"
+                                  : "Programmes"
+                              }`}
                         </span>
                       </span>
                       <span className="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-extrabold text-amber-600 dark:text-amber-300">
@@ -152,7 +240,7 @@ export default function ScholarshipCalculatorSection({
 
                     <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/[0.07] p-4">
                       <p className="text-xs text-muted-foreground">
-                        Estimated Annual Tuition Benefit
+                        {benefitLabel}
                       </p>
                       <p className="mt-1 text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
                         NPR {estimatedAnnualSavings.toLocaleString()}
@@ -162,60 +250,76 @@ export default function ScholarshipCalculatorSection({
                         </span>
                       </p>
                       <p className="mt-1 text-xs font-medium text-amber-600 dark:text-amber-400">
-                        Top Match: {bestMatch.title}
+                        {usesMeritBands
+                          ? matchingBand?.resultMessage ||
+                            `${matchLabelPrefix}: ${matchingBand?.label || "Merit Award"} (${matchingBand?.min}%–${matchingBand?.max}%)`
+                          : `${matchLabelPrefix}: ${bestMatch.title}`}
                       </p>
                     </div>
 
-                    <div className="mt-4 space-y-2">
-                      <p className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                        Eligible Awards at Your Score:
-                      </p>
-                      {matchingPrograms.slice(0, 3).map((m) => (
-                        <div
-                          key={m.id}
-                          className="flex items-center justify-between rounded-lg border border-border/60 bg-card/80 px-3 py-2 text-xs"
-                        >
-                          <span className="flex items-center gap-2 font-medium text-foreground">
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                            <span>{m.title}</span>
-                          </span>
-                          <span className="font-semibold text-amber-600 dark:text-amber-400">
-                            {m.coverageBadge}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+                    {matchingPrograms.length > 0 && (
+                      <div className="mt-4 space-y-2">
+                        <p className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                          {eligibleAwardsLabel}
+                        </p>
+                        {matchingPrograms.slice(0, 3).map((m) => (
+                          <div
+                            key={m.id}
+                            className="flex items-center justify-between rounded-lg border border-border/60 bg-card/80 px-3 py-2 text-xs"
+                          >
+                            <span className="flex items-center gap-2 font-medium text-foreground">
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                              <span>{m.title}</span>
+                            </span>
+                            <span className="font-semibold text-amber-600 dark:text-amber-400">
+                              {m.coverageBadge}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
                     <Button
                       asChild
                       className="mt-6 w-full rounded-full bg-amber-500 font-semibold text-slate-950 hover:bg-amber-400"
                     >
                       <Link
-                        href="/contact"
+                        href={resultCtaLink}
                         className="inline-flex items-center justify-center gap-1.5"
                       >
                         <Award className="h-4 w-4" />
-                        <span>Request Official Assessment</span>
+                        <span>{resultCtaLabel}</span>
                         <ArrowUpRight className="h-4 w-4" />
                       </Link>
                     </Button>
                   </>
+                ) : belowThreshold.enabled === false ? (
+                  <div className="py-8 text-center">
+                    <p className="text-xs text-muted-foreground">
+                      No award matches this score.
+                    </p>
+                  </div>
                 ) : (
                   <div className="py-8 text-center">
                     <p className="text-base font-bold text-foreground">
-                      Need-Based & Co-Curricular Grants Available
+                      {belowThreshold.title}
                     </p>
-                    <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                      While merit tiers start at 60%+, our Financial Aid Board
-                      also evaluates household need and sports/arts portfolios.
-                    </p>
-                    <Button
-                      asChild
-                      variant="outline"
-                      className="mt-5 rounded-full"
-                    >
-                      <Link href="/contact">Speak With Financial Aid</Link>
-                    </Button>
+                    {belowMessage && (
+                      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                        {belowMessage}
+                      </p>
+                    )}
+                    {belowThreshold.ctaLabel && (
+                      <Button
+                        asChild
+                        variant="outline"
+                        className="mt-5 rounded-full"
+                      >
+                        <Link href={belowThreshold.ctaLink || "/contact"}>
+                          {belowThreshold.ctaLabel}
+                        </Link>
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>

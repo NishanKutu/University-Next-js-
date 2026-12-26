@@ -57,6 +57,20 @@ function slugify(value = "") {
     .replace(/^-+|-+$/g, "");
 }
 
+function uniqueByLowerCase(list = []) {
+  const seen = new Set();
+  const result = [];
+  for (const raw of list) {
+    const value = String(raw || "").trim();
+    if (!value) continue;
+    const key = value.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(value);
+  }
+  return result;
+}
+
 function StringListEditor({
   title,
   addLabel,
@@ -239,7 +253,13 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
       };
     });
 
+    const departments = uniqueByLowerCase([
+      ...(Array.isArray(raw.departments) ? raw.departments : []),
+      ...normalizedCourses.map((c) => c.department),
+    ]);
+
     return {
+      departments,
       hero: {
         ...defaultCoursesPageData.hero,
         ...(raw.hero || {}),
@@ -274,6 +294,70 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
   const [saving, setSaving] = React.useState(false);
   const [saveBanner, setSaveBanner] = React.useState("");
   const [manualSlugs, setManualSlugs] = React.useState({});
+  const [departmentFilter, setDepartmentFilter] = React.useState("All");
+  const [newDepartmentName, setNewDepartmentName] = React.useState("");
+  const [departmentError, setDepartmentError] = React.useState("");
+
+  const visibleCourses = React.useMemo(
+    () =>
+      formData.courses
+        .map((course, idx) => ({ course, idx }))
+        .filter(({ course }) => {
+          if (departmentFilter === "All") return true;
+          const dept = String(course.department || course.school || "")
+            .trim()
+            .toLowerCase();
+          return dept === departmentFilter.toLowerCase();
+        }),
+    [formData.courses, departmentFilter],
+  );
+
+  const addDepartment = () => {
+    const name = newDepartmentName.trim();
+    if (!name) {
+      setDepartmentError("Enter a department name.");
+      return;
+    }
+    if (
+      formData.departments.some(
+        (item) => item.toLowerCase() === name.toLowerCase(),
+      )
+    ) {
+      setDepartmentError(`"${name}" already exists.`);
+      return;
+    }
+    setFormData((prev) => ({
+      ...prev,
+      departments: [...prev.departments, name],
+    }));
+    setNewDepartmentName("");
+    setDepartmentError("");
+  };
+
+  const removeDepartment = (name) => {
+    const inUse = formData.courses.filter(
+      (course) =>
+        String(course.department || course.school || "")
+          .trim()
+          .toLowerCase() === name.toLowerCase(),
+    ).length;
+    if (inUse > 0) {
+      setDepartmentError(
+        `Cannot remove "${name}" because ${inUse} programme${inUse === 1 ? "" : "s"} use it. Move or delete those programmes first.`,
+      );
+      return;
+    }
+    setFormData((prev) => ({
+      ...prev,
+      departments: prev.departments.filter(
+        (item) => item.toLowerCase() !== name.toLowerCase(),
+      ),
+    }));
+    if (departmentFilter.toLowerCase() === name.toLowerCase()) {
+      setDepartmentFilter("All");
+    }
+    setDepartmentError("");
+  };
 
   const updateCourse = (idx, patch) => {
     setFormData((prev) => ({
@@ -313,6 +397,9 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
   const handleReset = () => {
     setFormData(buildMergedState({}));
     setManualSlugs({});
+    setDepartmentFilter("All");
+    setNewDepartmentName("");
+    setDepartmentError("");
     setSaveBanner("Reset to default institutional courses & curriculum.");
     setTimeout(() => setSaveBanner(""), 3500);
   };
@@ -406,27 +493,147 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
       {/* Active Editor Panel */}
       <div className="rounded-3xl border border-border/80 bg-card/90 p-5 shadow-xs sm:p-7">
         {activeTab === "courses" && (
-          <AdminRepeaterList
-            title="Academic Programmes & Departments"
-            subtitle="Each distinct Department name appears in /signup and public catalog tabs. Completion Years & Terms Per Year dynamically build Semesters, Trimesters, or Quarters."
-            addLabel="Add Programme"
-            items={formData.courses}
-            onAdd={() => {
-              const defaultYears = 4;
-              const defaultPerYear = 2;
-              const defaultLabel = "Semester";
-              setFormData((prev) => ({
-                ...prev,
-                courses: [
-                  ...prev.courses,
-                  {
-                    id: `course-${Date.now()}`,
-                    enabled: true,
-                    featured: false,
-                    code: "BE-COMP",
-                    slug: "",
-                    department: "Engineering",
-                    school: "Engineering",
+          <>
+            <div className="mb-6 space-y-3 rounded-2xl border border-border/80 bg-background/50 p-4">
+              <div>
+                <h3 className="text-sm font-bold tracking-tight text-foreground">
+                  Departments ({formData.departments.length})
+                </h3>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Only these departments appear in the programme Department
+                  dropdown, /signup, /courses, and account forms.
+                </p>
+              </div>
+
+              {formData.departments.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No departments yet. Add one below.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {formData.departments.map((dept) => {
+                    const courseCount = formData.courses.filter(
+                      (course) =>
+                        String(course.department || course.school || "")
+                          .trim()
+                          .toLowerCase() === dept.toLowerCase(),
+                    ).length;
+                    return (
+                      <span
+                        key={dept}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 py-1 pr-1 pl-3 text-xs font-semibold text-foreground"
+                      >
+                        <span>{dept}</span>
+                        <span className="text-[10px] font-medium text-muted-foreground">
+                          ({courseCount})
+                        </span>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => removeDepartment(dept)}
+                          title={`Remove ${dept}`}
+                          className="h-6 w-6 rounded-full text-destructive hover:bg-destructive/10"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </Button>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  className={inputCls}
+                  placeholder="e.g. Engineering, IT, Management"
+                  value={newDepartmentName}
+                  onChange={(e) => {
+                    setNewDepartmentName(e.target.value);
+                    if (departmentError) setDepartmentError("");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addDepartment();
+                    }
+                  }}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={addDepartment}
+                  className="shrink-0 rounded-full bg-amber-500 px-4 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+                >
+                  <Plus className="mr-1 h-3.5 w-3.5" />
+                  <span>Add Department</span>
+                </Button>
+              </div>
+
+              {departmentError && (
+                <p className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+                  {departmentError}
+                </p>
+              )}
+            </div>
+
+            <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+              <div className="w-full sm:max-w-xs">
+                <Field label="Filter Programmes by Department">
+                  <select
+                    className={inputCls}
+                    value={departmentFilter}
+                    onChange={(e) => setDepartmentFilter(e.target.value)}
+                  >
+                    <option value="All">All Departments</option>
+                    {formData.departments.map((dept) => (
+                      <option key={dept} value={dept}>
+                        {dept}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Showing {visibleCourses.length} of {formData.courses.length}{" "}
+                programmes
+              </p>
+            </div>
+
+            <AdminRepeaterList
+              title="Academic Programmes & Departments"
+              subtitle="Each programme belongs to a configured department. Completion Years & Terms Per Year dynamically build Semesters, Trimesters, or Quarters."
+              addLabel="Add Programme"
+              items={visibleCourses}
+              onAdd={() => {
+                const defaultYears = 4;
+                const defaultPerYear = 2;
+                const defaultLabel = "Semester";
+                setFormData((prev) => {
+                  const defaultDepartment = (
+                    departmentFilter !== "All"
+                      ? departmentFilter
+                      : prev.departments[0] || "General"
+                  ).trim();
+                  const departments = prev.departments.some(
+                    (item) =>
+                      item.toLowerCase() === defaultDepartment.toLowerCase(),
+                  )
+                    ? prev.departments
+                    : [...prev.departments, defaultDepartment];
+                  return {
+                    ...prev,
+                    departments,
+                    courses: [
+                      ...prev.courses,
+                      {
+                        id: `course-${Date.now()}`,
+                        enabled: true,
+                        featured: false,
+                        code: "BE-COMP",
+                        slug: "",
+                        department: defaultDepartment,
+                        school: defaultDepartment,
                     level: "Undergraduate",
                     title:
                       "Bachelor of Engineering (BE) in Computer Engineering",
@@ -481,24 +688,28 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
                     careers: ["Software Engineer", "Systems Architect"],
                   },
                 ],
-              }));
+                  };
+                });
             }}
-            onRemove={(idx) =>
+            onRemove={(listIdx) => {
+              const target = visibleCourses[listIdx];
+              if (!target) return;
               setFormData((prev) => ({
                 ...prev,
-                courses: prev.courses.filter((_, i) => i !== idx),
-              }))
-            }
-            onMove={(from, to) =>
+                courses: prev.courses.filter((_, i) => i !== target.idx),
+              }));
+            }}
+            onMove={(from, to) => {
+              if (departmentFilter !== "All") return;
               setFormData((prev) => ({
                 ...prev,
                 courses: moveArrayItem(prev.courses, from, to),
-              }))
-            }
-            getItemTitle={(c, idx) =>
+              }));
+            }}
+            getItemTitle={({ course: c, idx }) =>
               `#${idx + 1} • ${c.title || "Untitled Programme"} ${c.enabled === false ? "(Hidden)" : ""}`
             }
-            getItemSubtitle={(c) => {
+            getItemSubtitle={({ course: c }) => {
               const yrs = parseDurationYears(c);
               const perYr = Math.max(
                 1,
@@ -515,7 +726,7 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
                 .filter(Boolean)
                 .join(" • ");
             }}
-            renderBody={(course, idx) => {
+            renderBody={({ course, idx }) => {
               const semesters = Array.isArray(course.semesters)
                 ? course.semesters
                 : [];
@@ -527,6 +738,10 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
               );
               const termLabelValue =
                 String(course.termLabel || "Semester").trim() || "Semester";
+              const deptOptions = uniqueByLowerCase([
+                ...(formData.departments || []),
+                deptValue,
+              ]);
 
               return (
                 <div className="space-y-6">
@@ -619,10 +834,9 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
                       </select>
                     </Field>
 
-                    <Field label="Department (e.g. Engineering, IT, Management) *">
-                      <input
+                    <Field label="Department (from configured departments) *">
+                      <select
                         className={inputCls}
-                        placeholder="e.g. Engineering"
                         value={deptValue}
                         onChange={(e) =>
                           updateCourse(idx, {
@@ -630,7 +844,13 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
                             school: e.target.value,
                           })
                         }
-                      />
+                      >
+                        {deptOptions.map((dept) => (
+                          <option key={dept} value={dept}>
+                            {dept}
+                          </option>
+                        ))}
+                      </select>
                     </Field>
 
                     <Field label="Completion Duration (Years) *">
@@ -1072,7 +1292,8 @@ export default function CoursesPageEditorClient({ initialData = {} }) {
                 </div>
               );
             }}
-          />
+            />
+          </>
         )}
 
         {activeTab === "hero" && (

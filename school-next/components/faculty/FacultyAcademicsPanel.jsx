@@ -59,7 +59,7 @@ export default function FacultyAcademicsPanel({
     const match = departments.find(
       (d) => normalizeKey(d) === normalizeKey(ownDepartment),
     );
-    return match || ownDepartment || departments[0] || "";
+    return match || departments[0] || ownDepartment || "";
   }, [departments, ownDepartment]);
 
   const [filters, setFilters] = React.useState({

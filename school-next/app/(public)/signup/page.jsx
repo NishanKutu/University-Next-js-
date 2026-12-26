@@ -63,13 +63,25 @@ async function getSignupCatalog() {
       })
       .filter((p) => p.title);
 
+    const sections =
+      Array.isArray(settings?.academicSections) &&
+      settings.academicSections.length > 0
+        ? settings.academicSections
+        : ["Section A", "Section B", "Section C", "Section D"];
+
     return {
       settings,
       departments: derivedDepartments,
       programs,
+      sections,
     };
   } catch {
-    return { settings: {}, departments: [], programs: [] };
+    return {
+      settings: {},
+      departments: [],
+      programs: [],
+      sections: ["Section A", "Section B", "Section C", "Section D"],
+    };
   }
 }
 
@@ -81,13 +93,15 @@ export const metadata = {
 };
 
 export default async function SignupPage() {
-  const { settings, departments, programs } = await getSignupCatalog();
+  const { settings, departments, programs, sections } =
+    await getSignupCatalog();
   return (
     <Suspense fallback={<div className="min-h-screen" />}>
       <SignupClient
         settings={settings}
         departments={departments}
         programs={programs}
+        sections={sections}
       />
     </Suspense>
   );

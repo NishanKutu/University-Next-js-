@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
+import { normalizeEventHref } from "@/lib/eventsFallbackData";
 import {
   ChevronLeft,
   ChevronRight,
@@ -348,7 +349,6 @@ export default function NewsEventsSection({ newsEventsData }) {
           {items.map((item, idx) => {
             const offset = getCircularOffset(idx);
             const isCenter = offset === 0;
-            const isNear = Math.abs(offset) === 1;
 
             let positionClass =
               "translate-x-0 scale-75 opacity-0 pointer-events-none z-0";
@@ -374,9 +374,6 @@ export default function NewsEventsSection({ newsEventsData }) {
             return (
               <div
                 key={item.id || idx}
-                onClick={() => {
-                  if (isNear) handleSelect(idx);
-                }}
                 className={`absolute w-[290px] transition-all duration-500 ease-out sm:w-[345px] md:w-[380px] ${positionClass}`}
               >
                 {/* ACTIVE SOLAR CORONA GLOW */}
@@ -387,8 +384,10 @@ export default function NewsEventsSection({ newsEventsData }) {
                   />
                 )}
 
-                <article
-                  className={`group overflow-hidden rounded-2xl border backdrop-blur-md transition-all duration-500 ${
+                <Link
+                  href={normalizeEventHref(item.slug)}
+                  aria-label={`View event details for ${item.title || "campus event"}`}
+                  className={`group block overflow-hidden rounded-2xl border backdrop-blur-md transition-all duration-500 ${
                     isCenter
                       ? "border-amber-500/45 bg-card/95 shadow-[0_24px_60px_-15px_rgba(0,0,0,0.16)] dark:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.55)]"
                       : "border-border/70 bg-card/80 shadow-md"
@@ -428,17 +427,12 @@ export default function NewsEventsSection({ newsEventsData }) {
                     </div>
 
                     <h3 className="mt-2 line-clamp-1 text-lg font-bold tracking-tight text-foreground sm:text-xl">
-                      {isCenter ? (
-                        <Link
-                          href={item.slug || "/events"}
-                          className="inline-flex items-center justify-center gap-1 transition-colors hover:text-amber-600 dark:hover:text-amber-400"
-                        >
-                          <span>{item.title}</span>
+                      <span className="inline-flex items-center justify-center gap-1 transition-colors group-hover:text-amber-600 dark:group-hover:text-amber-400">
+                        <span>{item.title}</span>
+                        {isCenter && (
                           <ArrowUpRight className="h-4 w-4 shrink-0 text-amber-500" />
-                        </Link>
-                      ) : (
-                        item.title
-                      )}
+                        )}
+                      </span>
                     </h3>
 
                     <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-muted-foreground sm:text-sm">
@@ -447,17 +441,14 @@ export default function NewsEventsSection({ newsEventsData }) {
 
                     {isCenter && (
                       <div className="mt-4 pt-1">
-                        <Link
-                          href={item.slug || "/events"}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 transition hover:underline dark:text-amber-400"
-                        >
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 transition group-hover:underline dark:text-amber-400">
                           <span>Read Full Dispatch</span>
                           <ArrowUpRight className="h-3.5 w-3.5" />
-                        </Link>
+                        </span>
                       </div>
                     )}
                   </div>
-                </article>
+                </Link>
               </div>
             );
           })}

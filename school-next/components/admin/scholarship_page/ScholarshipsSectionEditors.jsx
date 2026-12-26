@@ -4,6 +4,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import AdminRepeaterList from "@/components/admin/AdminRepeaterList";
 import { Plus, Trash2, Star } from "lucide-react";
+import { defaultScholarshipsPageData } from "@/lib/scholarshipsFallbackData";
 
 const inputCls =
   "w-full rounded-xl border border-border/80 bg-background/90 px-3.5 py-2 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20";
@@ -516,6 +517,9 @@ export function ScholarshipsHeroAndCalculatorEditor({
   onChangeCalculator,
 }) {
   const stats = Array.isArray(hero.stats) ? hero.stats : [];
+  const meritBands = Array.isArray(calculator.meritBands)
+    ? calculator.meritBands
+    : [];
   const updateHero = (key, val) => onChangeHero({ ...hero, [key]: val });
   const updateCalc = (key, val) =>
     onChangeCalculator({ ...calculator, [key]: val });
@@ -526,6 +530,29 @@ export function ScholarshipsHeroAndCalculatorEditor({
       stats.map((st, i) => (i === idx ? { ...st, [key]: val } : st)),
     );
   };
+
+  const clampPercent = (val, fallback = 0) => {
+    const num = parseInt(val, 10);
+    if (Number.isNaN(num)) return fallback;
+    return Math.max(0, Math.min(100, num));
+  };
+
+  const updateBand = (idx, key, val) => {
+    updateCalc(
+      "meritBands",
+      meritBands.map((band, i) =>
+        i === idx ? { ...band, [key]: val } : band,
+      ),
+    );
+  };
+
+  const belowThreshold = {
+    ...defaultScholarshipsPageData.calculator.belowThreshold,
+    ...(calculator.belowThreshold || {}),
+  };
+
+  const updateBelow = (key, val) =>
+    updateCalc("belowThreshold", { ...belowThreshold, [key]: val });
 
   return (
     <div className="space-y-8">
@@ -689,6 +716,279 @@ export function ScholarshipsHeroAndCalculatorEditor({
             onChange={(e) => updateCalc("subtitle", e.target.value)}
           />
         </Field>
+      </div>
+
+      {/* Qualifying Academic Score Slider Range & Merit Bands */}
+      <div className="space-y-4 border-t border-border/70 pt-6">
+        <h3 className="text-sm font-bold tracking-wider text-amber-500 uppercase">
+          3. Qualifying Academic Score & Merit Ranges
+        </h3>
+
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Set the minimum and maximum score of the estimator slider. Then add
+          score ranges with the merit waiver each range earns. These ranges
+          override the programme waiver percentage when at least one range is
+          set.
+        </p>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Slider Minimum Score (%)">
+            <input
+              type="number"
+              min={0}
+              max={99}
+              className={inputCls}
+              value={calculator.minScore ?? 50}
+              onChange={(e) =>
+                updateCalc(
+                  "minScore",
+                  Math.min(99, clampPercent(e.target.value, 50)),
+                )
+              }
+            />
+          </Field>
+          <Field label="Slider Maximum Score (%)">
+            <input
+              type="number"
+              min={1}
+              max={100}
+              className={inputCls}
+              value={calculator.maxScore ?? 100}
+              onChange={(e) =>
+                updateCalc(
+                  "maxScore",
+                  Math.max(1, clampPercent(e.target.value, 100)),
+                )
+              }
+            />
+          </Field>
+        </div>
+
+        <AdminRepeaterList
+          compact
+          title="Merit Ranges by Score"
+          subtitle="Example: 85% to 100% earns a 100% tuition waiver. A score can match one range; the highest waiver wins."
+          addLabel="Add Merit Range"
+          items={meritBands}
+          onAdd={() =>
+            updateCalc("meritBands", [
+              ...meritBands,
+              {
+                id: `band-${Date.now()}`,
+                minScore: 85,
+                maxScore: 100,
+                waiverPercent: 100,
+                label: "Merit Waiver",
+                resultMessage: "",
+              },
+            ])
+          }
+          onRemove={(idx) =>
+            updateCalc(
+              "meritBands",
+              meritBands.filter((_, i) => i !== idx),
+            )
+          }
+          onMove={(from, to) =>
+            updateCalc("meritBands", moveArrayItem(meritBands, from, to))
+          }
+          getItemTitle={(band, idx) =>
+            `#${idx + 1} • ${band.minScore ?? 0}%–${band.maxScore ?? 100}% → ${band.waiverPercent ?? 0}% Waiver`
+          }
+          getItemSubtitle={(band) => band.label || "Merit award"}
+          renderBody={(band, idx) => (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                <Field label="From Score (%)">
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    className={inputCls}
+                    value={band.minScore ?? 0}
+                    onChange={(e) =>
+                      updateBand(
+                        idx,
+                        "minScore",
+                        clampPercent(e.target.value, 0),
+                      )
+                    }
+                  />
+                </Field>
+                <Field label="To Score (%)">
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    className={inputCls}
+                    value={band.maxScore ?? 100}
+                    onChange={(e) =>
+                      updateBand(
+                        idx,
+                        "maxScore",
+                        clampPercent(e.target.value, 100),
+                      )
+                    }
+                  />
+                </Field>
+                <Field label="Merit Waiver (%)">
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    className={inputCls}
+                    value={band.waiverPercent ?? 0}
+                    onChange={(e) =>
+                      updateBand(
+                        idx,
+                        "waiverPercent",
+                        clampPercent(e.target.value, 0),
+                      )
+                    }
+                  />
+                </Field>
+                <Field label="Merit Label / Badge">
+                  <input
+                    className={inputCls}
+                    placeholder="e.g. Academic Excellence Merit Scholarship"
+                    value={band.label || ""}
+                    onChange={(e) =>
+                      updateBand(idx, "label", e.target.value)
+                    }
+                  />
+                </Field>
+              </div>
+              <Field label="Result Card Match Text (optional)">
+                <input
+                  className={inputCls}
+                  placeholder="e.g. Top Match: Academic Excellence Merit Scholarship"
+                  value={band.resultMessage || ""}
+                  onChange={(e) =>
+                    updateBand(idx, "resultMessage", e.target.value)
+                  }
+                />
+              </Field>
+            </div>
+          )}
+        />
+      </div>
+
+      {/* Result Card & Below-Threshold Card */}
+      <div className="space-y-4 border-t border-border/70 pt-6">
+        <h3 className="text-sm font-bold tracking-wider text-amber-500 uppercase">
+          4. Result Card & Below-Threshold Card Texts
+        </h3>
+
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          These texts appear on the right-side result card. The result card
+          shows when the score matches a merit range (or a programme). When no
+          range or programme matches, the below-threshold card shows.
+        </p>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Benefit Label">
+            <input
+              className={inputCls}
+              value={calculator.benefitLabel || ""}
+              onChange={(e) => updateCalc("benefitLabel", e.target.value)}
+            />
+          </Field>
+          <Field label="Match Text Prefix">
+            <input
+              className={inputCls}
+              placeholder="e.g. Top Match"
+              value={calculator.matchLabelPrefix || ""}
+              onChange={(e) =>
+                updateCalc("matchLabelPrefix", e.target.value)
+              }
+            />
+          </Field>
+          <div className="sm:col-span-2">
+            <Field label="Eligible Awards List Heading">
+              <input
+                className={inputCls}
+                value={calculator.eligibleAwardsLabel || ""}
+                onChange={(e) =>
+                  updateCalc("eligibleAwardsLabel", e.target.value)
+                }
+              />
+            </Field>
+          </div>
+          <Field label="Result Card Button Label">
+            <input
+              className={inputCls}
+              value={calculator.resultCtaLabel || ""}
+              onChange={(e) =>
+                updateCalc("resultCtaLabel", e.target.value)
+              }
+            />
+          </Field>
+          <Field label="Result Card Button Link">
+            <input
+              className={inputCls}
+              placeholder="/contact"
+              value={calculator.resultCtaLink || ""}
+              onChange={(e) => updateCalc("resultCtaLink", e.target.value)}
+            />
+          </Field>
+        </div>
+
+        <div className="space-y-4 rounded-2xl border border-border/80 bg-background/50 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold tracking-wider text-amber-500 uppercase">
+              Below-Threshold Card (No Match)
+            </span>
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-foreground">
+              <input
+                type="checkbox"
+                checked={belowThreshold.enabled !== false}
+                onChange={(e) =>
+                  updateBelow("enabled", e.target.checked)
+                }
+                className="h-4 w-4 rounded accent-amber-500"
+              />
+              <span>Show This Card</span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <Field label="Card Title">
+                <input
+                  className={inputCls}
+                  value={belowThreshold.title || ""}
+                  onChange={(e) => updateBelow("title", e.target.value)}
+                />
+              </Field>
+            </div>
+            <div className="sm:col-span-2">
+              <Field label="Card Message">
+                <textarea
+                  rows={2}
+                  className={inputCls}
+                  placeholder="Use {minScore} and {maxScore} to insert slider values."
+                  value={belowThreshold.message || ""}
+                  onChange={(e) => updateBelow("message", e.target.value)}
+                />
+              </Field>
+            </div>
+            <Field label="Card Button Label">
+              <input
+                className={inputCls}
+                value={belowThreshold.ctaLabel || ""}
+                onChange={(e) => updateBelow("ctaLabel", e.target.value)}
+              />
+            </Field>
+            <Field label="Card Button Link">
+              <input
+                className={inputCls}
+                placeholder="/contact"
+                value={belowThreshold.ctaLink || ""}
+                onChange={(e) => updateBelow("ctaLink", e.target.value)}
+              />
+            </Field>
+          </div>
+        </div>
       </div>
     </div>
   );

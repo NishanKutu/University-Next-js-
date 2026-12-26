@@ -4,6 +4,10 @@ import EventDetailView, {
   defaultEventDetailFallback,
 } from "@/components/events/EventDetailView";
 import { defaultTornadoItems } from "@/lib/eventsFallbackData";
+import "lightgallery/css/lightgallery.css";
+import "lightgallery/css/lg-thumbnail.css";
+import "lightgallery/css/lg-zoom.css";
+import "@/components/events/event-gallery.css";
 
 const RAW_API_BASE =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
@@ -25,8 +29,11 @@ async function getAllCmsEvents() {
     if (res.ok) {
       const json = await res.json();
       const items = json?.data?.items;
-      if (Array.isArray(items) && items.length > 0) {
-        return items;
+      const visibleItems = Array.isArray(items)
+        ? items.filter((item) => item && item.enabled !== false)
+        : [];
+      if (visibleItems.length > 0) {
+        return visibleItems;
       }
     }
   } catch {
